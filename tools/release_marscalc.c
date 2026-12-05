@@ -283,6 +283,16 @@ static const char *package_version(const release_config_t *config, unsigned ubun
                             FMT(revision, config->revision), FMT(ubuntu, ubuntu_version)));
 }
 
+static const char *package_filename(const release_config_t *config, unsigned ubuntu_version)
+{
+    string_t *name = fmt_string("marscalc_{version}_amd64.deb", FMT(version, package_version(config, ubuntu_version)));
+    if (name && (string_replace(name, "~", ".") < 0 || string_replace(name, "+", ".") < 0)) {
+        string_free(name);
+        name = NULL;
+    }
+    return retain(name);
+}
+
 static bool build_package(const release_state_t *state, unsigned distribution)
 {
     const release_config_t *config = state->config;
@@ -321,8 +331,8 @@ static bool installed(const char *distribution, const char *version, const char 
         return false;
     }
     if (strcmp(distribution, "24") && strcmp(distribution, "26")) return false;
-    const char *package = retain(fmt_string("{out}/assets/marscalc_{version}-{revision}~ubuntu{distribution}.04_amd64.deb",
-                                           FMT(out, guest_out), FMT(version), FMT(revision), FMT(distribution)));
+    const release_config_t config = {.version = version, .revision = revision};
+    const char *package = join(join(guest_out, "assets"), package_filename(&config, !strcmp(distribution, "24") ? 24 : 26));
     const char *prefix = retain(fmt_string("{out}/logs/ubuntu{distribution}", FMT(out, guest_out), FMT(distribution)));
     const char *install[] = {"dpkg", "--install", package, NULL};
     const char *audit[] = {"dpkg", "--audit", NULL};
@@ -416,7 +426,7 @@ static bool documents(const release_state_t *state)
         "Choose the Ubuntu 24.04 or 26.04 amd64 installer. See INSTALL.txt for installation\n"
         "and VALIDATION.txt for the checks performed. Special-function inverse branches\n"
         "are described in the calculator's Help.\n\nSource snapshot: {identity}\n\n"
-        "Copyright 2026 Rob Parry and MARS contributors. MARS code uses the MIT Licence;\n"
+        "Copyright 2026 Rob Parry. MARS code uses the MIT Licence;\n"
         "applicable third-party notices are retained in the installers and sources.\n",
         FMT(version), FMT(identity)));
     const char *validation = retain(fmt_string(
@@ -571,8 +581,8 @@ int main(int argc, char **argv)
         state.source_name = retain(fmt_string("marscalc-{version}", FMT(version, config.version)));
         state.snapshot = join(workspace, state.source_name);
         state.check = join(workspace, "check");
-        state.package24 = retain(fmt_string("marscalc_{version}_amd64.deb", FMT(version, package_version(&config, 24))));
-        state.package26 = retain(fmt_string("marscalc_{version}_amd64.deb", FMT(version, package_version(&config, 26))));
+        state.package24 = package_filename(&config, 24);
+        state.package26 = package_filename(&config, 26);
         ok = directory(join(stage, "assets")) && directory(join(stage, "screenshots")) &&
              directory(join(stage, "logs")) && directory(state.check) && directory(join(workspace, "tmp")) && pipeline(&state);
         ok = ok && !release_process_interrupted();

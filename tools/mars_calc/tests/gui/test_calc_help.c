@@ -844,8 +844,10 @@ int main(int argc, char **argv)
     bool about_ok = GTK_IS_ABOUT_DIALOG(about);
     if (about_ok) {
         const char *details = gtk_about_dialog_get_system_information(GTK_ABOUT_DIALOG(about));
+        const char *const *authors = gtk_about_dialog_get_authors(GTK_ABOUT_DIALOG(about));
         about_ok = gtk_about_dialog_get_license_type(GTK_ABOUT_DIALOG(about)) == GTK_LICENSE_MIT_X11 &&
-                   gtk_about_dialog_get_authors(GTK_ABOUT_DIALOG(about)) &&
+                   authors && !g_strcmp0(authors[0], "Rob Parry") && !authors[1] &&
+                   !g_strcmp0(gtk_about_dialog_get_copyright(GTK_ABOUT_DIALOG(about)), "Copyright © 2026 Rob Parry") &&
                    !g_strcmp0(gtk_about_dialog_get_program_name(GTK_ABOUT_DIALOG(about)), "Mars Desktop Calculator") &&
                    gtk_about_dialog_get_version(GTK_ABOUT_DIALOG(about))[0] && details &&
                    strstr(details, "Executable:") && strstr(details, "libmarscalc") &&

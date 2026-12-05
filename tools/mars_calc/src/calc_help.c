@@ -483,8 +483,8 @@ static void calc_help_about(GSimpleAction *action, GVariant *parameter, gpointer
         gtk_about_dialog_set_comments(GTK_ABOUT_DIALOG(help->about),
                                       "Native desktop scientific calculator powered by libmarscalc.\nRPN and Infix entry.");
         gtk_about_dialog_set_copyright(GTK_ABOUT_DIALOG(help->about),
-                                       "Copyright © 2026 Rob Parry and MARS contributors");
-        const char *authors[] = {"Rob Parry", "MARS contributors", NULL};
+                                       "Copyright © 2026 Rob Parry");
+        const char *authors[] = {"Rob Parry", NULL};
         gtk_about_dialog_set_authors(GTK_ABOUT_DIALOG(help->about), authors);
         calc_help_about_add_credits(GTK_ABOUT_DIALOG(help->about));
         gtk_about_dialog_set_license_type(GTK_ABOUT_DIALOG(help->about), GTK_LICENSE_MIT_X11);

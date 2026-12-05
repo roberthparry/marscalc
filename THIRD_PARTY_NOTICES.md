@@ -4,7 +4,7 @@ Upstream-Contact: Rob Parry <23102639+roberthparry@users.noreply.github.com>
 Source: https://github.com/roberthparry/MARS
 
 Files: *
-Copyright: 2026 Rob Parry and MARS contributors
+Copyright: 2026 Rob Parry
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal
@@ -24,7 +24,7 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 Comment: Original calculator icons, Help images and the synthesised keypad
- sound are by Rob Parry and MARS contributors. Decorative SVG skins include
+ sound are by Rob Parry. Decorative SVG skins include
  astronomical adaptations; full source attributions follow below and remain
  in the relevant SVG descriptions. The original photographs are not bundled.
  Numerical foundations include GNU GMP

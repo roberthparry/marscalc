@@ -46,6 +46,8 @@ Build a Debian/Ubuntu installer for the current distribution:
 The installer is written under build/packages/marscalc/. It uses the build
 environment's runtime library versions; test it on the Ubuntu release it names.
 GTK 4.12 or newer is required. System libraries are supplied by Ubuntu packages.
+Download filenames use dots in place of ~, + and remaining : characters for
+GitHub compatibility. The Debian version inside each package is unchanged.
 
 Complete local Ubuntu release preparation
 
@@ -89,6 +91,6 @@ archive, including these identity files.
 Changes to source files invalidate the manifest; regenerate a source release
 from the MARS project when preparing a new published snapshot.
 
-Copyright 2026 Rob Parry and MARS contributors. See LICENSE and
+Copyright 2026 Rob Parry. See LICENSE and
 packaging/marscalc/copyright for the included notices. System libraries retain
 their own licences and are not bundled in this source archive or installer.

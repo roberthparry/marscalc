@@ -8,7 +8,7 @@ export PACKAGE_VERSION PACKAGE_DIR
 .PHONY: package check-tools
 check-tools:
 	@set -eu; for package_tool in dpkg dpkg-deb dpkg-shlibdeps dpkg-gencontrol dpkg-buildflags \
-	    dpkg-architecture strip gzip md5sum desktop-file-validate; do \
+	    dpkg-architecture strip gzip md5sum desktop-file-validate tr; do \
 	    command -v "$$package_tool" >/dev/null || { \
 	        printf 'Missing packaging tool: %s\nInstall: sudo apt install dpkg-dev binutils desktop-file-utils\n' \
 	            "$$package_tool"; exit 1; }; \
@@ -23,7 +23,8 @@ package: check-tools
 	    export TMPDIR="$$package_work/tmp"; \
 	    package_stage="$$package_work/root"; \
 	    package_arch=$$(dpkg --print-architecture); \
-	    package_filename="marscalc_$${PACKAGE_VERSION#*:}_$${package_arch}.deb"; \
+	    package_filename=$$(printf 'marscalc_%s_%s.deb' "$${PACKAGE_VERSION#*:}" "$$package_arch" | \
+	        LC_ALL=C tr '~+:' '...'); \
 	    if [ -z "$${SOURCE_DATE_EPOCH:-}" ]; then \
 	        SOURCE_DATE_EPOCH=$$(git log -1 --format=%ct 2>/dev/null || date +%s); \
 	    fi; export SOURCE_DATE_EPOCH; \
