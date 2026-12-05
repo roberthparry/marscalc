@@ -1,0 +1,36 @@
+.TH MARSCALC 1 "December 2026" "Marscalc" "User Commands"
+.SH NAME
+marscalc \- multiprecision scientific desktop calculator
+.SH SYNOPSIS
+.B marscalc
+.br
+.B marscalc --evaluate
+.I expression
+.SH DESCRIPTION
+Mars Desktop Calculator provides RPN and Infix entry, real and complex
+arithmetic, fractions, scientific functions, adjustable precision and skins.
+The calculation, stack, memory and preferences are restored on the next launch.
+Press F1 or select the question-mark button for offline Help and worked examples.
+.SH OPTIONS
+.TP
+.BI "--evaluate " expression
+Evaluate an Infix expression without opening a desktop window. Print its
+numerical result to standard output. Return zero on success and non-zero
+if parsing or calculation fails.
+.SH FILES
+.TP
+.I $XDG_CONFIG_HOME/marscalc/preferences.conf
+Preferences, when XDG_CONFIG_HOME is set. Otherwise use the user's
+.I ~/.config/marscalc/preferences.conf
+location. The session file is stored alongside preferences.
+.SH ENVIRONMENT
+.TP
+.B MARS_CALCULATOR_CONFIG
+Use an explicit preferences file and a separate calculator instance.
+.TP
+.B MARS_CALCULATOR_ASSETS
+Use an explicit asset directory instead of the installed skins and Help assets.
+.SH AUTHOR
+Rob Parry and MARS contributors.
+.SH BUGS
+Report issues at https://github.com/roberthparry/MARS/issues.

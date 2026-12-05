@@ -1,0 +1,439 @@
+/* Earth keeps the native plot ramp; other skins grade the same geometry into their own palette. */
+:root {
+  --plot-low: #3f6ba3; --plot-mid: #47b5b1; --plot-high: #e7c569;
+  --plot-axis: #94b8b1; --plot-label: #b8ccc5; --plot-grid: #82aaa3;
+  --plot-wire: #193d46;
+}
+
+/* Numbered decorative palettes. Zero deliberately retains the original theme's complete cascade. */
+:root[data-skin="1"] {
+  --paper: #21120f; --panel: #4d281e; --ink: #fff3e8; --muted: #e8bda5;
+  --line: #b97350; --accent: #f18a56; --accent-2: #ce684b;
+  --plot-low: #a44332; --plot-mid: #ed8850; --plot-high: #ffdda3;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/mars.svg");
+}
+:root[data-skin="2"] {
+  --paper: #0b1b23; --panel: #1c3945; --ink: #edf5f3; --muted: #b7cdd0;
+  --line: #648b91; --accent: #d8c591; --accent-2: #86bdc6;
+  --plot-low: #497f98; --plot-mid: #88c5c9; --plot-high: #e9d89b;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/mercury.svg");
+}
+:root[data-skin="3"] {
+  --paper: #211b17; --panel: #3b322c; --ink: #f7f0e4; --muted: #d7c6b5;
+  --line: #a28571; --accent: #e6b48c; --accent-2: #c6d8dc;
+  --plot-low: #a66a49; --plot-mid: #bdcfd9; --plot-high: #f5e6cb;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/jupiter.svg");
+}
+:root[data-skin="4"] {
+  --paper: #241307; --panel: #4a2c12; --ink: #fff4d6; --muted: #e7c58c;
+  --line: #b78437; --accent: #ffd05e; --accent-2: #ed9241;
+  --plot-low: #b85e28; --plot-mid: #f5aa37; --plot-high: #fff0ad;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/venus.svg");
+}
+:root[data-skin="5"] {
+  --paper: #15171a; --panel: #2a2d31; --ink: #f8f4e9; --muted: #d0cdc4;
+  --line: #898e94; --accent: #e6ce9d; --accent-2: #c4d4dc;
+  --plot-low: #9b8665; --plot-mid: #d5c6a6; --plot-high: #f3f0e8;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/saturn.svg");
+}
+:root[data-skin="6"] {
+  --paper: #061321; --panel: #102e4b; --ink: #edf9ff; --muted: #adcce1;
+  --line: #4b83ac; --accent: #bfeaff; --accent-2: #5e9ed8;
+  --plot-low: #2868ac; --plot-mid: #56b3e0; --plot-high: #d6f3ff;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/neptune.svg");
+}
+:root[data-skin="7"] {
+  --paper: #191712; --panel: #363229; --ink: #f6f0de; --muted: #d5cbb4;
+  --line: #928870; --accent: #e0d2aa; --accent-2: #c4b697;
+  --plot-low: #92856a; --plot-mid: #c8bea4; --plot-high: #f5edcf;
+  --skin-art-opacity: .95;
+  --skin-art: url("/skins/moon.svg");
+}
+:root[data-skin="8"] {
+  --paper: #110d23; --panel: #241c3b; --ink: #faf4ff; --muted: #cec0e4;
+  --line: #806b9e; --accent: #d8b6f6; --accent-2: #8dd5eb;
+  --plot-low: #7962bb; --plot-mid: #bd8bd9; --plot-high: #c7f0f5;
+  --skin-art: url("/skins/galaxy.svg");
+}
+:root[data-skin="9"] {
+  --paper: #160e1c; --panel: #2e1f33; --ink: #fff4fa; --muted: #dfc2d3;
+  --line: #976c91; --accent: #efbcca; --accent-2: #b6b6f2;
+  --plot-low: #9270ad; --plot-mid: #d69dbd; --plot-high: #ffe1bf;
+  --skin-art: url("/skins/andromeda.svg");
+}
+:root[data-skin="10"] {
+  --paper: #0e1622; --panel: #202839; --ink: #fff5fb; --muted: #d2c4e1;
+  --line: #877697; --accent: #efafc9; --accent-2: #96d9d0;
+  --plot-low: #638fba; --plot-mid: #d49bc6; --plot-high: #bcebdc;
+  --skin-art: url("/skins/nebula.svg");
+}
+:root[data-skin="11"] {
+  --paper: #080f1d; --panel: #172436; --ink: #effcff; --muted: #b9d1e1;
+  --line: #5d879d; --accent: #89e5f0; --accent-2: #cfabe7;
+  --plot-low: #626dbc; --plot-mid: #65c9da; --plot-high: #eed7fa;
+  --skin-art: url("/skins/quasar.svg");
+}
+:root[data-skin="12"] {
+  --paper: #15110e; --panel: #29231e; --ink: #fff6eb; --muted: #d5c8b8;
+  --line: #8b7962; --accent: #dfbf88; --accent-2: #b2c4c8;
+  --plot-low: #97836c; --plot-mid: #c6ab85; --plot-high: #f3dfb5;
+  --skin-art: url("/skins/asteroids.svg");
+}
+:root[data-skin="13"] {
+  --paper: #101524; --panel: #24283e; --ink: #faf5ff; --muted: #d1c7e9;
+  --line: #7b7ea9; --accent: #babcfb; --accent-2: #83d8c8;
+  --plot-low: #8279c4; --plot-mid: #80cabc; --plot-high: #e3dcff;
+  --skin-art: url("/skins/exoplanet.svg");
+}
+
+.settings-toggle,
+.settings-close {
+  display: inline-grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: .55rem;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+  color: var(--ink);
+  box-shadow: none;
+}
+.settings-toggle { z-index: 60; }
+.settings-toggle svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.settings-toggle:focus-visible,
+.settings-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.settings-panel {
+  inset: 1rem 1rem auto auto;
+  margin: 0;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 .75rem 2rem var(--shadow);
+  overflow: visible;
+}
+.settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: .75rem;
+}
+.settings-heading h2 { color: var(--ink); }
+.settings-close { width: 2.25rem; height: 2.25rem; padding: 0; font: 1.4rem/1 system-ui, sans-serif; }
+.skin-picker {
+  z-index: 60;
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+  font: .76rem/1.3 system-ui, sans-serif;
+  color: var(--muted);
+}
+.skin-picker label {
+  margin: 0;
+  font-size: .7rem;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.skin-picker :is(select, .select-button) {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: .4rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--panel);
+  color: var(--ink);
+  color-scheme: dark;
+  font: inherit;
+  cursor: pointer;
+  letter-spacing: normal;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.skin-picker :is(select, .select-button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.skin-picker option { background: var(--panel); color: var(--ink); }
+.skin-picker .select-shell {
+  width: 100%;
+}
+.skin-picker .select-button { gap: .7rem; }
+.skin-picker .select-button::after {
+  width: .36rem;
+  height: .36rem;
+  border-color: var(--ink);
+}
+.skin-picker .select-menu {
+  left: auto;
+  right: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: calc(100vw - 1rem);
+  max-height: min(24rem, calc(100dvh - 12rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.skin-picker .select-option {
+  padding: .55rem .7rem;
+  font: inherit;
+  color: var(--ink);
+}
+/* Shared skin surfaces and plot presentation leave flags and photography unchanged. */
+:root[data-skin]:not([data-skin="0"]) {
+  --plot-axis: var(--muted); --plot-label: var(--ink); --plot-grid: var(--line);
+  --plot-wire: var(--line);
+  color-scheme: dark;
+  --code: var(--ink);
+  --stone: var(--panel);
+  --mist: var(--ink);
+  --torc: var(--accent);
+  --oak: var(--paper);
+}
+:root[data-skin]:not([data-skin="0"]) body {
+  background: radial-gradient(ellipse at 85% 0, var(--panel), var(--paper) 75%);
+}
+:root[data-skin]:not([data-skin="0"]) body::before {
+  opacity: .65;
+  mask: none;
+  background:
+    radial-gradient(1px 1px at 4% 12%, #fff 50%, transparent),
+    radial-gradient(2px 2px at 13% 39%, #dae9ff 50%, transparent),
+    radial-gradient(1px 1px at 22% 6%, #fff 50%, transparent),
+    radial-gradient(1px 1px at 36% 22%, #d3e4ff 50%, transparent),
+    radial-gradient(2px 2px at 45% 8%, #fff 50%, transparent),
+    radial-gradient(1px 1px at 55% 43%, #fff 50%, transparent),
+    radial-gradient(1px 1px at 62% 17%, #fff 50%, transparent),
+    radial-gradient(2px 2px at 75% 4%, #e0eaff 50%, transparent),
+    radial-gradient(1px 1px at 86% 41%, #fff 50%, transparent),
+    radial-gradient(1px 1px at 94% 14%, #fff 50%, transparent),
+    radial-gradient(2px 2px at 8% 81%, #dbe9ff 50%, transparent),
+    radial-gradient(1px 1px at 32% 93%, #fff 50%, transparent),
+    radial-gradient(1px 1px at 69% 86%, #fff 50%, transparent),
+    radial-gradient(2px 2px at 91% 73%, #e4ddff 50%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) body::after { display: none; }
+:root[data-skin]:not([data-skin="0"]) .celtic-backdrop {
+  background: linear-gradient(180deg, transparent, var(--paper)), var(--skin-art) center top / cover no-repeat;
+  opacity: var(--skin-art-opacity, .72);
+}
+:root[data-skin]:not([data-skin="0"]) .celtic-backdrop > * { display: none; }
+:root[data-skin]:not([data-skin="0"]) :is(section, .card, .help-card, .help-menu, .sky-status-strip) {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border-color: var(--line);
+}
+/* Help uses the same palette as worksheet cards, including inline examples and links. */
+:root[data-skin]:not([data-skin="0"]) .help-card .help-kicker { color: var(--accent); }
+:root[data-skin]:not([data-skin="0"]) .help-card code {
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) .help-card a { color: var(--accent); }
+:root[data-skin]:not([data-skin="0"]) .help-card a:visited { color: var(--accent-2); }
+:root[data-skin]:not([data-skin="0"]) .help-card a:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-skin]:not([data-skin="0"]) .help-card a:focus-visible { outline-color: var(--accent); }
+:root[data-skin]:not([data-skin="0"]) :is(.panel-head, .card-title) {
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-color: var(--line);
+}
+:root[data-skin]:not([data-skin="0"]) :is(h2, .card-action, button.secondary, .mode-tab, .select-button,
+    .mars-date-picker-year-step, .mars-date-picker-foot button) {
+  color: var(--ink);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.card-action, button.secondary, .mode-tab, .select-button,
+    .mars-date-picker-year-step) {
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+  border-color: var(--line);
+}
+:root[data-skin]:not([data-skin="0"]) .mode-tab.active {
+  color: #10151e;
+  background: linear-gradient(120deg, var(--accent), var(--accent-2));
+  border-color: var(--accent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.select-menu, .precision-custom-panel, .history-editor,
+    .mars-date-picker, .mars-button-tooltip, .globe-grid-tooltip, .plot-pointer-tip, .surface-pointer-tip,
+    .mars-flag-viewer, .mobile-panel, .history-dragging) {
+  background: var(--panel);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.mars-button-tooltip, .globe-grid-tooltip,
+    .plot-pointer-tip, .surface-pointer-tip) {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  box-shadow: 0 .4rem 1rem #0006, inset 0 0 0 1px color-mix(in srgb, var(--accent-2) 12%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.mode-panel select, .target-row select, .mars-date-picker-title select) {
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--ink) 50%),
+    linear-gradient(135deg, var(--ink) 50%, transparent 50%),
+    linear-gradient(var(--panel), var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) :is(.mode-panel select option, .target-row select option,
+    .mars-date-picker-title select option) {
+  background: var(--panel);
+  color: var(--ink);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.almanac-sheet-header, .almanac-summary,
+    .datetime-field-group, .datetime-local, .datetime-section, .almanac-grid-table,
+    .almanac-visibility-toggle, .history-entry-open) {
+  background: color-mix(in srgb, var(--paper) 60%, var(--panel));
+  border-color: var(--line);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.history-current, .history-drag-handle,
+    .history-editor h2, .almanac-sheet-title, .almanac-section-title, .datetime-field-group-title,
+    .datetime-local-title, .almanac-grid-table thead th) { color: var(--accent); }
+:root[data-skin]:not([data-skin="0"]) :is(.almanac-grid-table thead th, .datetime-section summary,
+    .mars-date-picker-day.selected) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) .almanac-grid-table :is(th, td) { border-color: var(--line); }
+:root[data-skin]:not([data-skin="0"]) .almanac-grid-table :is(.body-name, .reference-name) { color: var(--ink); }
+:root[data-skin]:not([data-skin="0"]) .almanac-grid-table tbody tr.selected {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) .almanac-grid-table tbody tr.reference {
+  background: color-mix(in srgb, var(--accent-2) 8%, var(--panel));
+}
+/* Phone body tables use each native row as a card with its own surface and border. */
+@media (max-width: 560px) {
+  :root[data-skin]:not([data-skin="0"]) .almanac-body-table { background: none; }
+  :root[data-skin]:not([data-skin="0"]) .almanac-body-table tbody tr {
+    background: color-mix(in srgb, var(--paper) 60%, var(--panel));
+    border-color: var(--line);
+  }
+}
+:root[data-skin]:not([data-skin="0"]) .mars-date-picker-day.today {
+  color: var(--accent-2);
+  border-color: var(--accent-2);
+}
+:root[data-skin]:not([data-skin="0"]) .mars-date-picker-day:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) .mars-date-picker :is(button, input, select):is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.history-entry[aria-current], .select-option:hover,
+    .select-option:focus-visible) { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+:root[data-skin]:not([data-skin="0"]) :is(.select-option.selected, button[aria-pressed="true"], .card-action.copied) {
+  background: var(--accent);
+  color: #10151e;
+}
+:root[data-skin] .skin-picker .select-option:is(.selected, :hover, :focus-visible) {
+  background: var(--accent);
+  color: #10151e;
+}
+
+/* Binding roles share the palette, including their nested input and focus states. */
+:root[data-skin]:not([data-skin="0"]) .variable-value-box {
+  --binding-accent: var(--accent);
+  border-color: color-mix(in srgb, var(--binding-accent) 40%, var(--line));
+  background: linear-gradient(135deg, var(--paper), color-mix(in srgb, var(--binding-accent) 8%, var(--panel)));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) .constant-value-box { --binding-accent: var(--accent-2); }
+:root[data-skin]:not([data-skin="0"]) button.variable-toggle { color: var(--binding-constant); }
+:root[data-skin]:not([data-skin="0"]) .constant-value-box button.variable-toggle { color: var(--binding-variable); }
+:root[data-skin]:not([data-skin="0"]) .variable-value-name {
+  color: #10151e;
+  background: var(--binding-accent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.variable-value-text, .select-search, #precisionCustomInput,
+    .target-row input:not([type="range"]):not([type="radio"]):not([type="checkbox"]),
+    .mode-panel input:not([type="range"]):not([type="radio"]):not([type="checkbox"]),
+    .plot-slice input[type="text"], .mars-date-picker-title input) {
+  color: var(--ink);
+  caret-color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 65%, var(--panel));
+  border-color: var(--line);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.binding-value-input, .select-search, #precisionCustomInput,
+    .target-row input:not([type="range"]):not([type="radio"]):not([type="checkbox"]),
+    .mode-panel input:not([type="range"]):not([type="radio"]):not([type="checkbox"]),
+    .plot-slice input[type="text"], .mars-date-picker-title input):focus {
+  border-color: var(--binding-accent, var(--accent));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--binding-accent, var(--accent)) 20%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.target-row, .integrator-bound-field) input:is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--ink);
+  box-shadow: 0 0 0 1000px var(--panel) inset;
+}
+:root[data-skin]:not([data-skin="0"]) :is(.target-row, .integrator-bound-field) input:is(:autofill, :-webkit-autofill):focus {
+  box-shadow: 0 0 0 1000px var(--panel) inset, 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) .binding-value-clear { color: var(--ink); }
+:root[data-skin]:not([data-skin="0"]) .binding-value-clear:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--binding-accent) 20%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.binding-value-clear, #precisionCustomToggle,
+    .precision-custom-panel button, .precision-custom-panel input):focus-visible {
+  outline-color: var(--binding-accent, var(--accent));
+}
+:root[data-skin]:not([data-skin="0"]) #precisionCustomApply {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #10151e;
+}
+:root[data-skin]:not([data-skin="0"]) #precisionCustomInput[aria-invalid="true"] { border-color: #ffbdac; }
+:root[data-skin]:not([data-skin="0"]) :is(.mode-panel label, .target-row label, #plotCamera label) {
+  color: var(--muted);
+}
+:root[data-skin]:not([data-skin="0"]) #plotRange .plot-choices label:has(:checked) {
+  background: color-mix(in srgb, var(--accent-2) 15%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) :is(.select-button:focus-visible, .select-shell.open .select-button) {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) .select-search::placeholder {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) .mobile-card summary {
+  background: var(--accent);
+  color: #10151e;
+}
+:root[data-skin]:not([data-skin="0"]) .mobile-card summary::before {
+  background: var(--accent-2);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-2) 18%, transparent);
+}
+:root[data-skin]:not([data-skin="0"]) :is(.mobile-copy strong, .mars-date-picker-nav, .mars-date-button) {
+  color: var(--accent);
+}
+:root[data-skin]:not([data-skin="0"]) input { accent-color: var(--accent); }
+:root[data-skin]:not([data-skin="0"]) input[type="range"]::-moz-range-track {
+  background: color-mix(in srgb, var(--accent-2) 40%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) input[type="range"]::-webkit-slider-runnable-track {
+  background: color-mix(in srgb, var(--accent-2) 40%, var(--panel));
+}
+:root[data-skin]:not([data-skin="0"]) input[type="range"]::-moz-range-thumb { border-color: var(--ink); }
+:root[data-skin]:not([data-skin="0"]) input[type="range"]::-webkit-slider-thumb { border-color: var(--ink); }
+:root[data-skin]:not([data-skin="0"]) h1 { text-shadow: 0 0 1.8rem color-mix(in srgb, var(--accent-2) 35%, transparent); }
+:root[data-skin]:not([data-skin="0"]) * { scrollbar-color: var(--accent) var(--panel); }
+
+/* Keep local artwork aligned on small touch screens. */
+@media (max-width: 600px) {
+  :root[data-skin]:not([data-skin="0"]) .celtic-backdrop {
+    background-position: center, right top;
+  }
+}

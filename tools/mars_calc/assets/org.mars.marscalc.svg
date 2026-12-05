@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 96 96" role="img" aria-labelledby="title desc">
+  <title id="title">Mars Desktop Calculator</title>
+  <desc id="desc">A simple calculator silhouette with a bright pi display, large keys and one gold equals key.</desc>
+  <!-- The running calculator replaces only this palette with its selected skin. Geometry stays shared. -->
+  <style id="marscalc-palette">
+    .paper-fill{fill:#071913}
+    .panel-fill{fill:#091f17}
+    .ink-fill{fill:#f3f8f2}
+    .accent-fill{fill:#cfa052}.accent-stroke{stroke:#cfa052}
+    .accent-2-fill{fill:#71c6b4}
+  </style>
+  <rect x="10" y="3" width="76" height="90" rx="12" class="panel-fill accent-stroke" stroke-width="2"/>
+  <rect x="20" y="14" width="56" height="20" rx="4" class="accent-2-fill"/>
+  <path d="M36 18h24v4h-4v8h-4v-8h-8v8h-4v-8h-4Z" class="paper-fill"/>
+  <g class="ink-fill">
+    <rect x="20" y="42" width="16" height="12" rx="3"/>
+    <rect x="40" y="42" width="16" height="12" rx="3"/>
+    <rect x="60" y="42" width="16" height="12" rx="3"/>
+    <rect x="20" y="58" width="16" height="12" rx="3"/>
+    <rect x="40" y="58" width="16" height="12" rx="3"/>
+    <rect x="20" y="74" width="16" height="12" rx="3"/>
+    <rect x="40" y="74" width="16" height="12" rx="3"/>
+  </g>
+  <rect x="60" y="58" width="16" height="28" rx="3" class="accent-fill"/>
+  <g class="paper-fill">
+    <rect x="64" y="66" width="8" height="3" rx="1"/>
+    <rect x="64" y="75" width="8" height="3" rx="1"/>
+  </g>
+</svg>

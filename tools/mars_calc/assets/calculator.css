@@ -1,0 +1,289 @@
+/* Native GTK widgets use colours adapted from the maintained MARS Lab palettes. */
+window.calculator { background: @calc_paper; color: @calc_ink; }
+window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
+.calculator popover > arrow { background: @calc_panel; color: @calc_panel; border-color: @calc_line; }
+.calculator separator { background: @calc_line; }
+.calculator headerbar { background: @calc_panel; color: @calc_ink; border-color: @calc_line; }
+.calculator headerbar .title { font-family: sans-serif; font-size: 14px; color: @calc_ink; }
+.calculator .setting-indicators { color: @calc_muted; font-size: 11px; }
+.calculator button.titlebar-control.setting-indicator {
+    min-width: 0; min-height: 0; margin: 0; padding: 0 2px; border: 0; border-radius: 3px;
+    background: transparent; box-shadow: none; color: @calc_muted; font-size: 11px; font-weight: normal;
+}
+.calculator button.titlebar-control.setting-indicator:hover {
+    background: alpha(@calc_accent, 0.14); color: @calc_accent;
+}
+.calculator button.titlebar-control.setting-indicator:focus-visible {
+    outline: 1px solid @calc_accent; outline-offset: 1px;
+}
+.calculator button.titlebar-control.setting-indicator:disabled { opacity: 0.45; }
+.calculator button.titlebar-control.precision-step {
+    min-width: 14px; padding: 0 2px; border: 1px solid alpha(@calc_line, 0.6);
+    border-radius: 4px; font-size: 12px; font-weight: bold;
+}
+.calculator .settings-heading { color: @calc_accent; font-size: 14px; font-weight: bold; }
+.calculator button:not(.key), .calculator spinbutton {
+    background: @calc_panel; color: @calc_ink; border-color: @calc_line; border-radius: 8px;
+}
+.calculator .titlebar-menu > button {
+    min-width: 26px; min-height: 26px; padding: 3px; border: 1px solid @calc_line; border-radius: 8px;
+    background: @calc_panel; color: @calc_ink; box-shadow: none;
+}
+.calculator button.settings-close { min-width: 20px; min-height: 20px; padding: 2px; border: 0; background: transparent; }
+.calculator.about-window .about-tabs {
+    padding: 3px; border: 1px solid @calc_line; border-radius: 12px; background: alpha(@calc_paper, 0.55);
+}
+.calculator.about-window .about-tabs button {
+    min-width: 56px; min-height: 24px; margin: 0 2px; padding: 3px 10px;
+    border: 0; border-radius: 8px; background: transparent; box-shadow: none;
+    color: @calc_muted; font-size: 13px; font-weight: 600;
+}
+.calculator.about-window .about-tabs button:hover {
+    background: alpha(@calc_accent, 0.16); color: @calc_ink;
+}
+.calculator.about-window .about-tabs button:checked {
+    background: @calc_accent; color: #102019;
+}
+.calculator.about-window .about-tabs button:checked:hover { background: shade(@calc_accent, 1.08); }
+.calculator.about-window .about-tabs button:focus-visible { outline: 2px solid @calc_accent; outline-offset: 1px; }
+.calculator .content { background: alpha(@calc_paper, 0.82); border-radius: 22px; padding: 14px; }
+.calculator .caption { color: @calc_muted; font-size: 12px; }
+.calculator .help-body { padding: 14px; }
+.calculator .help-title { color: @calc_accent; font-size: 22px; font-weight: bold; margin-bottom: 6px; }
+.calculator .help-signature { color: @calc_accent; font-family: monospace; }
+.calculator .help-keypad-tick { color: #39d353; font-size: 20px; font-weight: 900; }
+.calculator .help-function { padding: 12px; border-bottom: 1px solid @calc_line; }
+.calculator .help-lesson {
+    padding: 12px; border: 1px solid @calc_line; border-radius: 12px; background: alpha(@calc_panel, 0.6);
+}
+.calculator .help-sequence-view button.help-step-button {
+    min-height: 26px; padding: 5px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+}
+.calculator .help-sequence-view button.help-step-next {
+    background: @calc_accent; color: #102019; border-color: shade(@calc_accent, 0.8);
+}
+.calculator .help-sequence-view button.help-step-next:hover { background: shade(@calc_accent, 1.1); }
+.calculator .help-sequence-view button.help-step-next:focus-visible { outline: 2px solid @calc_accent; outline-offset: 2px; }
+.calculator .help-sequence-view button.help-step-next:disabled {
+    background: @calc_panel; color: @calc_muted; border-color: @calc_line;
+}
+.calculator .help-stack, .calculator .help-display {
+    padding: 10px; border: 1px solid @calc_line; border-radius: 8px; background: @calc_panel;
+}
+.calculator .help-stack-values, .calculator .help-display-values { font-family: monospace; font-size: 14px; }
+.calculator .help-algebra {
+    padding: 14px; border-radius: 10px; background: alpha(@calc_accent, 0.06); color: @calc_accent;
+    font-family: serif; font-size: 18px;
+}
+.calculator .help-algebra separator { min-height: 1px; background: alpha(@calc_accent, 0.65); }
+.calculator .help-pinned-formula {
+    padding-bottom: 8px; background: alpha(@calc_paper, 1); border-bottom: 1px solid @calc_line;
+    box-shadow: 0 3px 5px alpha(black, 0.18);
+}
+.calculator .help-controls { padding: 0; }
+.calculator .help-controls flowboxchild { padding: 0 0 3px; }
+.calculator .keyboard-key {
+    min-width: 14px; padding: 3px 7px; border: 1px solid @calc_line; border-bottom-width: 3px; border-radius: 5px;
+    background: mix(@calc_panel, @calc_ink, 0.08); color: @calc_ink;
+    font-family: monospace; font-size: 13px; font-weight: 500;
+}
+.calculator .keyboard-joiner { color: @calc_muted; }
+.calculator .keyboard-dual-key { min-width: 22px; padding: 3px 7px; }
+.calculator .keyboard-used-legend { color: @calc_ink; font-weight: 700; }
+.calculator .keyboard-other-legend { color: @calc_muted; font-weight: 400; }
+.calculator.help-window .sidebar { background: @calc_panel; color: @calc_ink; border-radius: 8px; }
+.calculator.help-window .sidebar row { padding: 6px; min-height: 24px; }
+.calculator .display-frame {
+    background: alpha(@calc_panel, 0.94); color: @calc_ink; border: 1px solid @calc_line;
+    border-radius: 14px;
+}
+.calculator .display {
+    background: transparent; color: @calc_ink; border: 0; border-radius: 0;
+    padding: 4px 10px; font-family: monospace; font-size: 17px;
+}
+.calculator .stack-register, .calculator .stack-value, .calculator .stack-unit {
+    font-family: monospace; font-size: 17px; padding: 3px 10px;
+    border-bottom: 1px solid alpha(@calc_line, 0.4); color: @calc_ink;
+}
+.calculator .stack-unit { padding-left: 0; font-style: italic; }
+.calculator .stack-register {
+    padding: 3px 8px; border-right: 1px solid @calc_line;
+    background: alpha(@calc_accent, 0.07); color: @calc_accent; font-weight: 600;
+}
+.calculator .stack-grid .stack-register,
+.calculator .stack-grid .stack-value,
+.calculator .stack-grid .stack-unit { font-size: 14px; }
+.calculator .stack-answer-separator {
+    min-height: 1px; margin: 2px 0 3px; background: mix(@calc_line, @calc_accent, 0.35);
+}
+.calculator .stack-answer { font-weight: 600; }
+.calculator .display.stack-answer { padding-top: 0; padding-bottom: 0; }
+.calculator .stack-horizontal, .calculator .stack-horizontal range {
+    min-height: 10px; padding: 0; border: 0; background: transparent; box-shadow: none;
+}
+.calculator .stack-horizontal trough {
+    min-height: 6px; border: 0; border-radius: 3px; background: alpha(@calc_line, 0.2);
+}
+.calculator .stack-horizontal slider {
+    min-height: 6px; min-width: 20px; margin: 1px; border: 0; border-radius: 3px;
+    background: alpha(@calc_muted, 0.55); box-shadow: none;
+}
+.calculator .stack-horizontal slider:hover { background: @calc_accent; }
+.calculator .stack-pane scrollbar { background: transparent; border: 0; }
+.calculator .stack-pane scrollbar slider {
+    min-width: 6px; margin: 3px; border: 0; border-radius: 3px; box-shadow: none;
+    background: alpha(@calc_muted, 0.5);
+}
+.calculator .stack-pane scrollbar:disabled slider { background: transparent; }
+.calculator textview text { background: transparent; color: @calc_ink; }
+.calculator popover contents, .calculator list, .calculator listview {
+    background: @calc_panel; color: @calc_ink; border-color: @calc_line;
+}
+.calculator row { padding: 6px; color: @calc_ink; background: transparent; }
+.calculator row:hover { background: alpha(@calc_accent, 0.14); }
+.calculator row:selected { background: alpha(@calc_accent, 0.28); color: @calc_ink; }
+.calculator row:selected:hover { background: alpha(@calc_accent, 0.38); }
+/* GTK's search field is entry.search; dropdown popups use listview rather than list. */
+.calculator entry, .calculator spinbutton {
+    background: @calc_paper; color: @calc_ink; caret-color: @calc_ink;
+}
+.calculator entry, .calculator dropdown > button {
+    border-color: @calc_line; box-shadow: none;
+}
+.calculator entry text, .calculator spinbutton text {
+    background: transparent; color: @calc_ink; caret-color: @calc_ink;
+}
+.calculator entry image { color: @calc_muted; }
+.calculator text selection, .calculator textview text selection, .calculator label selection {
+    background: @calc_accent; color: @calc_paper;
+}
+.calculator entry:focus-within, .calculator spinbutton:focus-within, .calculator dropdown > button:focus-visible {
+    border-color: @calc_accent; outline-color: @calc_accent;
+}
+.calculator dropdown > button:hover, .calculator spinbutton button:hover {
+    background: shade(@calc_panel, 1.4); border-color: @calc_accent;
+}
+.calculator dropdown > button:checked { background: @calc_paper; border-color: @calc_accent; }
+.calculator switch { background: @calc_paper; border-color: @calc_line; }
+.calculator switch:checked { background: @calc_accent; color: @calc_paper; }
+.calculator switch slider { background: @calc_ink; border-color: @calc_line; }
+.calculator spinbutton.precision-input {
+    min-height: 34px; padding: 2px; border: 1px solid @calc_line; border-radius: 9px; box-shadow: none;
+}
+.calculator spinbutton.precision-input > text {
+    padding: 0 6px; border: 0; box-shadow: none;
+}
+.calculator spinbutton.precision-input:focus-within { border-color: @calc_accent; }
+.calculator spinbutton.precision-input > button {
+    min-width: 24px; min-height: 24px; margin: 2px 1px; padding: 2px;
+    border: 0; border-radius: 6px; box-shadow: none;
+    background: alpha(@calc_accent, 0.10); color: @calc_accent;
+}
+.calculator spinbutton.precision-input > button:hover {
+    background: alpha(@calc_accent, 0.20); color: @calc_ink;
+}
+.calculator spinbutton.precision-input > button:active {
+    background: alpha(@calc_accent, 0.30); box-shadow: inset 0 1px 2px alpha(black, 0.18);
+}
+.calculator spinbutton.precision-input > button:focus-visible {
+    outline: 1px solid @calc_accent; outline-offset: -1px;
+}
+.calculator spinbutton.precision-input > button:disabled {
+    background: transparent; color: @calc_muted; opacity: 0.45;
+}
+.calculator dropdown listview row:focus-visible { outline-color: @calc_accent; }
+.calculator entry:disabled, .calculator spinbutton:disabled text, .calculator dropdown:disabled > button {
+    color: @calc_muted;
+}
+.calculator scrollbar trough { background: transparent; }
+.calculator scrollbar slider { background: alpha(@calc_muted, 0.5); }
+.calculator scrollbar slider:hover { background: @calc_accent; }
+.calculator .key, .calculator .key-menu > button {
+    min-height: 28px; padding: 4px 8px; font-size: 18px; font-weight: 600;
+    background: linear-gradient(to bottom, shade(@calc_panel, 1.4), @calc_panel);
+    color: @calc_ink; border: 1px solid @calc_line; border-radius: 13px;
+    box-shadow: 0 3px 0 alpha(black, 0.4);
+}
+.calculator .key:hover, .calculator .key-menu > button:hover {
+    background: shade(@calc_panel, 1.7); border-color: @calc_accent;
+}
+.calculator .key:active, .calculator .key-menu > button:active {
+    box-shadow: inset 0 2px 4px alpha(black, 0.5); background: @calc_panel;
+}
+.calculator .key:focus-visible, .calculator .key-menu > button:focus-visible {
+    outline: 2px solid @calc_accent; outline-offset: 2px;
+}
+/* A mathematical serif shape keeps lowercase pi distinct from two upright strokes. */
+.calculator .key.pi-symbol {
+    font-family: serif; font-size: 22px; font-style: italic; font-weight: normal;
+}
+/* The secondary accent gives the number-entry block the selected skin's hue. */
+.calculator .key.numeric {
+    background: linear-gradient(to bottom, mix(@calc_panel, @calc_accent-2, 0.42),
+                                           mix(@calc_panel, @calc_accent-2, 0.32));
+    border-color: mix(@calc_line, @calc_accent-2, 0.65); color: @calc_ink;
+    font-size: 22px; font-weight: 700;
+}
+.calculator .key.numeric:hover {
+    background: mix(@calc_panel, @calc_accent-2, 0.52); border-color: @calc_accent;
+}
+.calculator .key.numeric:active { background: mix(@calc_panel, @calc_accent-2, 0.26); }
+.calculator .operator, .calculator .key.representation-control {
+    background: linear-gradient(to bottom, @calc_accent, shade(@calc_accent, 0.8)); color: #102019;
+}
+.calculator .operator:hover, .calculator .key.representation-control:hover { background: shade(@calc_accent, 1.15); }
+.calculator .operator:active, .calculator .key.representation-control:active { background: shade(@calc_accent, 0.9); }
+.calculator .function { color: @calc_accent-2; font-size: 15px; }
+.calculator .inv-toggle:checked {
+    background: @calc_accent; color: #102019; border-color: @calc_ink;
+    box-shadow: inset 0 2px 3px alpha(black, 0.3);
+}
+.calculator .utility, .calculator .key-menu.utility > button { font-size: 15px; }
+.calculator .key.exponent-control {
+    background: linear-gradient(to bottom, mix(@calc_panel, #9b79cf, 0.48), mix(@calc_panel, #9b79cf, 0.32));
+    border-color: mix(@calc_line, #9b79cf, 0.6); color: @calc_ink;
+}
+.calculator .key.exponent-control:hover { background: mix(@calc_panel, #9b79cf, 0.58); }
+.calculator .key.exponent-control:active { background: mix(@calc_panel, #9b79cf, 0.25); }
+/* Semantic utility groups retain the selected skin's panel, accents and text colours. */
+.calculator .key.clear-control {
+    background: linear-gradient(to bottom, mix(@calc_panel, #d45b54, 0.62), mix(@calc_panel, #d45b54, 0.48));
+    border-color: mix(@calc_line, #d45b54, 0.6); color: @calc_ink;
+}
+.calculator .key.clear-control:hover { background: mix(@calc_panel, #d45b54, 0.66); }
+.calculator .key.clear-control:active { background: mix(@calc_panel, #d45b54, 0.42); }
+.calculator .key.stack-control {
+    background: linear-gradient(to bottom, mix(@calc_panel, @calc_accent-2, 0.28),
+                                           mix(@calc_panel, @calc_accent-2, 0.17));
+    border-color: mix(@calc_line, @calc_accent-2, 0.5); color: @calc_ink;
+}
+.calculator .key.stack-control:hover { background: mix(@calc_panel, @calc_accent-2, 0.32); }
+.calculator .key.stack-control:active { background: mix(@calc_panel, @calc_accent-2, 0.13); }
+.calculator .key.stack-control:checked {
+    background: @calc_accent-2; color: @calc_paper; border-color: @calc_accent-2;
+    box-shadow: inset 0 2px 3px alpha(black, 0.3);
+}
+.calculator .key.stack-control:checked:hover { background: shade(@calc_accent-2, 1.12); }
+.calculator .key.memory-control {
+    background: linear-gradient(to bottom, mix(@calc_panel, @calc_accent, 0.30),
+                                           mix(@calc_panel, @calc_accent, 0.20));
+    border-color: mix(@calc_line, @calc_accent, 0.55); color: @calc_ink;
+}
+.calculator .key.memory-control:hover { background: mix(@calc_panel, @calc_accent, 0.36); }
+.calculator .key.memory-control:active { background: mix(@calc_panel, @calc_accent, 0.19); }
+.calculator .key.copy-control {
+    background: linear-gradient(to bottom, mix(@calc_panel, @calc_ink, 0.24),
+                                           mix(@calc_panel, @calc_ink, 0.15));
+    border-color: mix(@calc_line, @calc_muted, 0.45); color: @calc_ink;
+}
+.calculator .key.copy-control:hover { background: mix(@calc_panel, @calc_ink, 0.30); }
+.calculator .key.copy-control:active { background: mix(@calc_panel, @calc_ink, 0.11); }
+.calculator .key.help-control {
+    min-width: 22px; min-height: 22px; padding: 3px 7px; font-size: 14px; border-radius: 8px;
+    box-shadow: 0 2px 0 alpha(black, 0.4);
+}
+.calculator .error { color: #ffb6a8; }
+.calculator .display.error text { color: #ffb6a8; }
+.calculator scale highlight { background: @calc_accent; }
+.calculator scale trough { background: alpha(@calc_muted, 0.25); border-color: @calc_line; }
+.calculator scale slider { background: @calc_accent; border-color: @calc_line; }

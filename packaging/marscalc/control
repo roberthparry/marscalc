@@ -1,0 +1,17 @@
+Source: marscalc
+Section: math
+Priority: optional
+Maintainer: Rob Parry <23102639+roberthparry@users.noreply.github.com>
+Homepage: https://github.com/roberthparry/MARS
+Rules-Requires-Root: no
+
+Package: marscalc
+Architecture: any
+Depends: ${shlibs:Depends}, libpulse0, libpulse-mainloop-glib0, librsvg2-common
+Recommends: hicolor-icon-theme
+Description: multiprecision scientific desktop calculator with RPN and Infix entry
+ Mars Desktop Calculator provides real and complex arithmetic, exact fractions,
+ scientific functions and adjustable numerical precision. Choose RPN or Infix
+ entry and one of fourteen skins. Saved calculations can be resumed and replayed
+ at a different precision. Help and interactive worked examples are available
+ offline. Optional keypad sounds use the desktop audio service.

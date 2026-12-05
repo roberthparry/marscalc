@@ -1,0 +1,7 @@
+# Fontconfig encodes its pattern-element allocation as an offset from FcPattern.
+# LeakSanitizer cannot follow that encoded pointer. Exclude only this allocation
+# function, as documented by GNOME; do not match the whole library or MARS code.
+# https://gnome.pages.gitlab.gnome.org/librsvg/devel-docs/memory_leaks.html
+# https://github.com/GNOME/gtk/blob/main/gtk.supp
+# Matching Fontconfig debug symbols are required when this function is stripped.
+leak:FcPatternObjectInsertElt

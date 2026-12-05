@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mars Desktop Calculator
+Comment=High-precision scientific calculator with infix and RPN entry
+Exec=marscalc
+Icon=org.mars.marscalc
+Terminal=false
+Categories=Utility;Calculator;
+Keywords=calculator;RPN;scientific;precision;
+StartupNotify=true
+StartupWMClass=marscalc

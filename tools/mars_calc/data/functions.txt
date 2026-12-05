@@ -1,0 +1,210 @@
+# name|family|min|max|typed dispatch|callback|signature|angular policy (see calc_angle_role_t)|description
+%|Arithmetic|1|1|1|calc_percent|x%|0|A typed percentage x% means x/100. The % key toggles presentation: 0.5 becomes 50%, without changing its value.
+*|Arithmetic|2|2|2|num_mul|x * y|0|Multiply the operands.
++|Arithmetic|2|2|2|num_add|x + y|0|Add the two operands.
+-|Arithmetic|2|2|2|num_sub|x - y|0|Subtract the second operand from the first.
+/|Arithmetic|2|2|2|num_div|x / y|0|Divide the first operand by the second.
+^|Arithmetic|2|2|2|num_pow|x ^ y|0|Raise the first operand to the power of the second.
+abs|Arithmetic|1|1|1|num_abs|abs(x)|0|Absolute value of a real number, or magnitude of a complex number.
+acosech|Hyperbolic|1|1|1|num_acosech|acosech(x)|0|Inverse hyperbolic cosecant.
+acosec|Trigonometric|1|1|1|num_acosec|acosec(x)|3|Inverse cosecant; returns an angle in the selected unit.
+acosh|Hyperbolic|1|1|1|num_acosh|acosh(x)|0|Inverse hyperbolic cosine.
+acos|Trigonometric|1|1|1|num_acos|acos(x)|3|Inverse cosine; returns an angle in the selected unit.
+acoth|Hyperbolic|1|1|1|num_acoth|acoth(x)|0|Inverse hyperbolic cotangent.
+acot|Trigonometric|1|1|1|num_acot|acot(x)|3|Inverse cotangent; returns an angle in the selected unit.
+acsch|Hyperbolic|1|1|1|num_acosech|acsch(x)|0|Inverse hyperbolic cosecant.
+acsc|Trigonometric|1|1|1|num_acosec|acsc(x)|3|Inverse cosecant; returns an angle in the selected unit.
+add|Arithmetic|2|2|2|num_add|add(x, y)|0|Add the two operands.
+appell_f1|Hypergeometric|6|6|6|num_appell_F1|appell_f1(a, b1, b2, c, x, y)|0|Appell F₁ hypergeometric function of two variables.
+appell_f2|Hypergeometric|7|7|7|num_appell_F2|appell_f2(a, b1, b2, c1, c2, x, y)|0|Appell F₂ hypergeometric function of two variables.
+appell_f3|Hypergeometric|7|7|7|num_appell_F3|appell_f3(a1, a2, b1, b2, c, x, y)|0|Appell F₃ hypergeometric function of two variables.
+appell_f4|Hypergeometric|6|6|6|num_appell_F4|appell_f4(a, b, c1, c2, x, y)|0|Appell F₄ hypergeometric function of two variables.
+arccos|Trigonometric|1|1|1|num_acos|arccos(x)|3|Inverse cosine; returns an angle in the selected unit.
+arccovercos|Trigonometric|1|1|1|num_arccovercos|arccovercos(x)|3|Inverse coversed cosine; returns an angle.
+arccoversin|Trigonometric|1|1|1|num_arccoversin|arccoversin(x)|3|Inverse coversed sine; returns an angle.
+archacovercos|Trigonometric|1|1|1|num_archacovercos|archacovercos(x)|3|Inverse half coversed cosine; returns an angle.
+archacoversin|Trigonometric|1|1|1|num_archacoversin|archacoversin(x)|3|Inverse half coversed sine; returns an angle.
+archavercos|Trigonometric|1|1|1|num_archavercos|archavercos(x)|3|Inverse half versed cosine; returns an angle.
+archaversin|Trigonometric|1|1|1|num_archaversin|archaversin(x)|3|Inverse half versed sine; returns an angle.
+arcsin|Trigonometric|1|1|1|num_asin|arcsin(x)|3|Inverse sine; returns an angle in the selected unit.
+arctan|Trigonometric|1|1|1|num_atan|arctan(x)|3|Inverse tangent; returns an angle in the selected unit.
+arcvercos|Trigonometric|1|1|1|num_arcvercos|arcvercos(x)|3|Inverse versed cosine; returns an angle.
+arcversin|Trigonometric|1|1|1|num_arcversin|arcversin(x)|3|Inverse versed sine; returns an angle.
+arg|Arithmetic|1|1|1|num_arg|arg(x)|3|Phase angle of a complex number, in the selected angle unit.
+asech|Hyperbolic|1|1|1|num_asech|asech(x)|0|Inverse hyperbolic secant.
+asec|Trigonometric|1|1|1|num_asec|asec(x)|3|Inverse secant; returns an angle in the selected unit.
+asinh|Hyperbolic|1|1|1|num_asinh|asinh(x)|0|Inverse hyperbolic sine.
+asin|Trigonometric|1|1|1|num_asin|asin(x)|3|Inverse sine; returns an angle in the selected unit.
+atan2|Trigonometric|2|2|2|num_atan2|atan2(y, x)|3|Quadrant-aware angle of the point (x, y); arguments are y, then x.
+atanh|Hyperbolic|1|1|1|num_atanh|atanh(x)|0|Inverse hyperbolic tangent.
+atan|Trigonometric|1|1|1|num_atan|atan(x)|3|Inverse tangent; returns an angle in the selected unit.
+bessel_i|Bessel and Struve|2|2|2|num_bessel_I|bessel_i(order, x)|0|Modified Bessel function I of the given order.
+bessel_j|Bessel and Struve|2|2|2|num_bessel_J|bessel_j(order, x)|0|Bessel function J of the given order.
+bessel_k|Bessel and Struve|2|2|2|num_bessel_K|bessel_k(order, x)|0|Modified Bessel function K of the given order.
+bessel_y|Bessel and Struve|2|2|2|num_bessel_Y|bessel_y(order, x)|0|Bessel function Y of the given order.
+beta_pdf|Probability and error functions|3|3|3|num_beta_pdf|beta_pdf(x, a, b)|0|Beta probability density at x with positive shape parameters a and b.
+beta|Gamma and beta|2|2|2|num_beta|beta(x, y)|0|Beta function B(x, y); for positive integers, (x−1)!(y−1)!/(x+y−1)!.
+binomial|Gamma and beta|2|2|2|num_binomial|binomial(x, y)|0|Binomial coefficient: the number of ways to choose y items from x.
+bit_and|Integer and bit operations|2|2|2|num_bit_and|bit_and(x, y)|0|Bitwise AND of two integers.
+bit_length|Integer and bit operations|1|1|1|calc_bit_length|bit_length(n)|0|Number of binary digits needed for an integer.
+bit_not|Integer and bit operations|1|1|1|num_bit_not|bit_not(x)|0|Bitwise complement of an integer.
+bit_or|Integer and bit operations|2|2|2|num_bit_or|bit_or(x, y)|0|Bitwise OR of two integers.
+bit_xor|Integer and bit operations|2|2|2|num_bit_xor|bit_xor(x, y)|0|Bitwise exclusive OR of two integers.
+cbrt|Arithmetic|1|1|1|num_cubrt|cbrt(x)|0|Principal cube root.
+ceil|Arithmetic|1|1|1|num_ceil|ceil(x)|0|Round upwards to an integer.
+chebyshev_tn|Polynomials|2|2|2|num_chebyshev_Tn|chebyshev_tn(n, x)|0|Chebyshev polynomial Tₙ(x) of the first kind.
+chebyshev_t|Polynomials|2|2|2|num_chebyshev_Tn|chebyshev_t(n, x)|0|Chebyshev polynomial Tₙ(x) of the first kind.
+chebyshev_un|Polynomials|2|2|2|num_chebyshev_Un|chebyshev_un(n, x)|0|Chebyshev polynomial Uₙ(x) of the second kind.
+chebyshev_u|Polynomials|2|2|2|num_chebyshev_Un|chebyshev_u(n, x)|0|Chebyshev polynomial Uₙ(x) of the second kind.
+circ|Arithmetic|1|1|1|num_circ|circ(x)|0|Even unit-radius aperture profile, with half-height endpoints.
+clausen2inv|Zeta and polylogarithms|1|1|1|num_clausen2inv|clausen2inv(y)|3|Inverse Cl₂ on its first increasing real segment, from 0 to π/3.
+clausen2|Zeta and polylogarithms|1|1|1|num_clausen2|clausen2(x)|1|Clausen Cl₂ of an angle in the selected unit.
+clausen|Zeta and polylogarithms|2|2|2|calc_clausen|clausen(order, theta)|2|Generalised Clausen function of the given order and angle.
+clear_bit|Integer and bit operations|2|2|2|calc_clear_bit|clear_bit(n, bit)|0|Clear the zero-based bit of an integer.
+conj|Arithmetic|1|1|1|num_conj|conj(x)|0|Complex conjugate: reverse the sign of the imaginary component.
+cosech|Hyperbolic|1|1|1|num_cosech|cosech(x)|0|Hyperbolic cosecant.
+cosec|Trigonometric|1|1|1|num_cosec|cosec(x)|9|Cosecant of an angle in the selected unit.
+cosh|Hyperbolic|1|1|1|num_cosh|cosh(x)|0|Hyperbolic cosine.
+cos|Trigonometric|1|1|1|num_cos|cos(x)|6|Cosine of an angle in the selected unit.
+coth|Hyperbolic|1|1|1|num_coth|coth(x)|0|Hyperbolic cotangent.
+cot|Trigonometric|1|1|1|num_cot|cot(x)|10|Cotangent of an angle in the selected unit.
+covercos|Trigonometric|1|1|1|num_covercos|covercos(x)|14|Coversed cosine of an angle.
+coversin|Trigonometric|1|1|1|num_coversin|coversin(x)|13|Coversed sine of an angle.
+csch|Hyperbolic|1|1|1|num_cosech|csch(x)|0|Hyperbolic cosecant.
+csc|Trigonometric|1|1|1|num_cosec|csc(x)|9|Cosecant of an angle in the selected unit.
+cubrt|Arithmetic|1|1|1|num_cubrt|cubrt(x)|0|Principal cube root.
+degrees|Angles|1|1|1|calc_degrees|degrees(radians)|0|Convert radians to degrees, independently of the selected angle mode.
+digammainv|Gamma and beta|1|1|1|num_digammainv|digammainv(y)|0|Recover the positive argument whose digamma equals y.
+digamma|Gamma and beta|1|1|1|num_digamma|digamma(x)|0|Digamma ψ(x), the logarithmic derivative of gamma.
+diloginv|Zeta and polylogarithms|1|1|1|num_diloginv|diloginv(y)|0|Selected inverse dilogarithm on its real branch with argument at most 1.
+dilog|Zeta and polylogarithms|1|1|1|num_dilog|dilog(x)|0|Dilogarithm Li₂(x).
+div|Arithmetic|2|2|2|num_div|div(x, y)|0|Divide the first operand by the second.
+dms|Angles|3|3|3|calc_from_dms|dms(degrees, minutes, seconds)|4|Combine degrees, minutes and seconds into an angle in the selected unit.
+e1|Exponential and logarithmic|1|1|1|num_E1|e1(x)|0|Exponential integral E₁(x).
+ei|Exponential and logarithmic|1|1|1|num_Ei|ei(x)|0|Exponential integral Ei(x).
+erfcinv|Probability and error functions|1|1|1|num_erfcinv|erfcinv(x)|0|Inverse complementary error function; real inputs range from 0 to 2.
+erfc|Probability and error functions|1|1|1|num_erfc|erfc(x)|0|Complementary error function, 1−erf(x), evaluated accurately in the tails.
+erfinv|Probability and error functions|1|1|1|num_erfinv|erfinv(x)|0|Inverse error function; real inputs range from −1 to 1.
+erf|Probability and error functions|1|1|1|num_erf|erf(x)|0|Gaussian error function.
+exp|Exponential and logarithmic|1|1|1|num_exp|exp(x)|0|Exponential e raised to x; accepts real and complex values.
+factorialinv|Gamma and beta|1|1|1|num_factorialinv|factorialinv(y)|0|Selected inverse factorial on its increasing real branch.
+factorial|Gamma and beta|1|1|1|calc_factorial|factorial(x)|0|Integer factorial for non-negative integers; otherwise evaluate Γ(x+1).
+fact|Gamma and beta|1|1|1|calc_factorial|fact(x)|0|Integer factorial for non-negative integers; otherwise evaluate Γ(x+1).
+fibonacci|Integer and bit operations|1|1|1|calc_fibonacci|fibonacci(n)|0|Fibonacci number at integer index n.
+fib|Integer and bit operations|1|1|1|calc_fibonacci|fib(n)|0|Fibonacci number at integer index n.
+floor|Arithmetic|1|1|1|num_floor|floor(x)|0|Round downwards to an integer.
+gammainc_lower|Gamma and beta|2|2|2|num_gammainc_lower|gammainc_lower(s, x)|0|Lower incomplete gamma γ(s, x).
+gammainc_p|Gamma and beta|2|2|2|num_gammainc_P|gammainc_p(s, x)|0|Regularised lower incomplete gamma P(s, x).
+gammainc_q|Gamma and beta|2|2|2|num_gammainc_Q|gammainc_q(s, x)|0|Regularised upper incomplete gamma Q(s, x).
+gammainc_upper|Gamma and beta|2|2|2|num_gammainc_upper|gammainc_upper(s, x)|0|Upper incomplete gamma Γ(s, x).
+gammainv|Gamma and beta|1|1|1|num_gammainv|gammainv(x)|0|Selected inverse gamma on its increasing real branch.
+gamma|Gamma and beta|1|1|1|num_gamma|gamma(x)|0|Gamma Γ(x); Γ(n)=(n−1)! for positive integers n.
+gcd|Integer and bit operations|2|2|2|num_gcd|gcd(x, y)|0|Greatest common divisor of two integers.
+hacovercos|Trigonometric|1|1|1|num_hacovercos|hacovercos(x)|18|Half coversed cosine of an angle.
+hacoversin|Trigonometric|1|1|1|num_hacoversin|hacoversin(x)|17|Half coversed sine of an angle.
+harmonic_poly|Zeta and polylogarithms|2|2|2|num_harmonic_poly|harmonic_poly(n, x)|0|Finite harmonic polynomial: sum xᵏ/k for k from 1 to n.
+havercos|Trigonometric|1|1|1|num_havercos|havercos(x)|16|Half versed cosine of an angle.
+haversin|Trigonometric|1|1|1|num_haversin|haversin(x)|15|Half versed sine of an angle.
+hermite_hn|Polynomials|2|2|2|num_hermite_Hn|hermite_hn(n, x)|0|Hermite polynomial Hₙ(x).
+hermite|Polynomials|2|2|2|num_hermite_Hn|hermite(n, x)|0|Hermite polynomial Hₙ(x).
+hypergeometric_pfq|Hypergeometric|3|64|8|calc_hypergeometric|hypergeometric_pfq(p, q, z, a1, ..., ap, b1, ..., bq)|0|Generalised hypergeometric function with p upper and q lower parameters.
+hypergeometric|Hypergeometric|3|64|8|calc_hypergeometric|hypergeometric(p, q, z, a1, ..., ap, b1, ..., bq)|0|Generalised hypergeometric function with p upper and q lower parameters.
+hypot|Arithmetic|2|2|2|num_hypot|hypot(x, y)|0|Euclidean magnitude √(x²+y²) of two real components.
+imag|Arithmetic|1|1|1|num_imag_part|imag(x)|0|Imaginary component of a complex number.
+im|Arithmetic|1|1|1|num_imag_part|im(x)|0|Imaginary component of a complex number.
+invE1|Exponential and logarithmic|1|1|1|num_invE1|invE1(y)|0|Recover the positive real argument of E₁ for a positive target y.
+invEi|Exponential and logarithmic|1|1|1|num_invEi|invEi(y)|0|Recover the positive real argument of Ei.
+invLi|Exponential and logarithmic|1|1|1|num_invLi|invLi(y)|0|Recover the argument greater than 1 of the logarithmic integral.
+invsinc|Arithmetic|1|1|1|num_invsinc|invsinc(y)|0|Inverse normalised sinc on its first non-negative lobe; returns x from 0 to 1.
+invzetah_a|Zeta and polylogarithms|2|2|2|num_invzetah_a|invzetah_a(y, s)|0|Recover positive Hurwitz shift a from target y, keeping exponent s>1 fixed.
+invzetah_s|Zeta and polylogarithms|2|2|2|num_invzetah_s|invzetah_s(y, a)|0|Recover Hurwitz exponent s>1 from target y, keeping shift a≥1 fixed.
+inv|Arithmetic|1|1|1|num_inv|inv(x)|0|Reciprocal 1/x.
+is_prime|Integer and bit operations|1|1|1|calc_is_prime|is_prime(n)|0|Return 1 if n is prime and 0 otherwise.
+isqrt|Integer and bit operations|1|1|1|num_isqrt|isqrt(x)|0|Integer square root.
+lambert_s|Lambert functions|6|6|6|num_lambert_S|lambert_s(a, q, z, weight, order, count)|0|Generalised Lambert sum with the stated weight, polylogarithm order and term count.
+lambert_w0|Lambert functions|1|1|1|num_lambert_W0|lambert_w0(x)|0|Principal Lambert W: solve w·eʷ=x.
+lambert_wm1|Lambert functions|1|1|1|num_lambert_Wm1|lambert_wm1(x)|0|Lower real Lambert W branch; real inputs lie between −1/e and 0.
+lambert_wn|Lambert functions|2|2|2|num_lambert_Wn|lambert_wn(branch, x)|0|Lambert W on the specified integer branch.
+lauricella_f|Hypergeometric|2|64|8|calc_lauricella|lauricella_f(a, c, b1, x1, b2, x2, ...)|0|Lauricella F with paired b and x parameters.
+lcm|Integer and bit operations|2|2|2|num_lcm|lcm(x, y)|0|Least common multiple of two integers.
+ldexp|Arithmetic|2|2|2|calc_ldexp|ldexp(x, exponent2)|0|Multiply x by 2 raised to exponent2.
+legendre_chi|Zeta and polylogarithms|2|2|2|num_legendre_chi|legendre_chi(order, x)|0|Legendre chi function of the given order.
+lerch_phi|Zeta and polylogarithms|3|3|3|num_lerch_phi|lerch_phi(z, s, a)|0|Lerch transcendent Φ(z, s, a).
+lgammainv|Gamma and beta|1|1|1|num_lgammainv|lgammainv(y)|0|Selected inverse log-gamma on its increasing real branch.
+lgamma|Gamma and beta|1|1|1|num_lgamma|lgamma(x)|0|Logarithm of gamma.
+lg|Exponential and logarithmic|1|1|1|num_log10|lg(x)|0|Base-ten logarithm; accepts real and complex values.
+li|Exponential and logarithmic|1|1|1|num_Li|li(x)|0|Logarithmic integral Li(x).
+ln|Exponential and logarithmic|1|1|1|num_ln|ln(x)|0|Natural logarithm, to base e.
+log10|Exponential and logarithmic|1|1|1|num_log10|log10(x)|0|Base-ten logarithm; accepts real and complex values.
+logbeta_pdf|Probability and error functions|3|3|3|num_logbeta_pdf|logbeta_pdf(x, a, b)|0|Logarithm of the beta probability density.
+logbeta|Gamma and beta|2|2|2|num_logbeta|logbeta(x, y)|0|Logarithm of the beta function.
+log|Exponential and logarithmic|1|1|1|num_log10|log(x)|0|Base-ten logarithm; accepts real and complex values.
+lommel_s|Bessel and Struve|3|3|3|num_lommel_S|lommel_s(mu, nu, x)|0|Lommel function S with parameters μ and ν.
+modinv|Integer and bit operations|2|2|2|num_modinv|modinv(x, y)|0|Multiplicative modular inverse of x modulo y.
+mod|Arithmetic|2|2|2|num_mod|mod(x, y)|0|Remainder of the first operand divided by the second.
+mul_pow10|Arithmetic|2|2|2|calc_mul_pow10|mul_pow10(x, exponent10)|0|Multiply x by 10 raised to exponent10.
+mul|Arithmetic|2|2|2|num_mul|mul(x, y)|0|Multiply the operands.
+neg|Arithmetic|1|1|1|num_neg|neg(x)|0|Reverse the sign of a value.
+next_prime|Integer and bit operations|1|1|1|num_next_prime|next_prime(x)|0|Next prime above x.
+normal_cdf|Probability and error functions|1|1|1|num_normal_cdf|normal_cdf(x)|0|Area to the left of z under the standard normal curve; mean 0, standard deviation 1. At z=0 the area is 0.5.
+normal_inv|Probability and error functions|1|1|1|calc_normal_inv|normal_inv(p)|0|Standard normal z value for cumulative probability p; at p=0.5 the result is 0.
+normal_logpdfinv|Probability and error functions|1|1|1|num_normal_logpdfinv|normal_logpdfinv(y)|0|Recover the non-negative standard normal argument from its log-density.
+normal_logpdf|Probability and error functions|1|1|1|num_normal_logpdf|normal_logpdf(x)|0|Logarithm of the standard normal density.
+normal_pdfinv|Probability and error functions|1|1|1|num_normal_pdfinv|normal_pdfinv(y)|0|Recover the non-negative standard normal argument from its density.
+normal_pdf|Probability and error functions|1|1|1|num_normal_pdf|normal_pdf(x)|0|Standard normal probability density; mean 0, standard deviation 1.
+normal_quantile|Probability and error functions|1|1|1|calc_normal_inv|normal_quantile(p)|0|Standard normal z value for cumulative probability p; at p=0.5 the result is 0.
+partition|Integer and bit operations|1|1|1|num_partition|partition(x)|0|Number of integer partitions of a non-negative integer.
+polygamma|Gamma and beta|2|2|2|calc_polygamma|polygamma(order, x)|0|Polygamma of the given non-negative derivative order.
+polylog1inv|Zeta and polylogarithms|1|1|1|num_polylog1inv|polylog1inv(y)|0|Inverse order-one polylogarithm, 1−e⁻ʸ.
+polylog1|Zeta and polylogarithms|1|1|1|num_polylog1|polylog1(x)|0|Order-one polylogarithm Li₁(x)=−ln(1−x).
+polylog|Zeta and polylogarithms|2|2|2|num_polylog|polylog(order, x)|0|Polylogarithm of the given order.
+pow10|Arithmetic|1|1|1|calc_pow10|pow10(x)|0|10 raised to x; accepts real and complex values.
+powmod|Integer and bit operations|3|3|3|num_powmod|powmod(base, exponent, modulus)|0|Modular exponentiation: base raised to exponent, modulo modulus.
+pow|Arithmetic|2|2|2|num_pow|pow(x, y)|0|Raise the first operand to the power of the second.
+prev_prime|Integer and bit operations|1|1|1|num_prev_prime|prev_prime(x)|0|Previous prime below x.
+productlog|Lambert functions|1|1|1|num_lambert_W0|productlog(x)|0|Principal Lambert W: solve w·eʷ=x.
+qdigamma|Gamma and beta|2|2|2|num_qdigamma|qdigamma(q, z)|0|q-digamma at the given argument, with q supplied first.
+radians|Angles|1|1|1|calc_radians|radians(degrees)|0|Convert degrees to radians, independently of the selected angle mode.
+rand|Arithmetic|0|0|0|num_rand|rand()|0|Pseudo-random real number from 0 inclusive to 1 exclusive, at the selected precision.
+real|Arithmetic|1|1|1|num_real_part|real(x)|0|Real component of a complex number.
+rect|Arithmetic|1|1|1|num_rect|rect(x)|0|Unit rectangular pulse with half-height endpoints.
+remainder|Arithmetic|2|2|2|num_mod|remainder(x, y)|0|Remainder of the first operand divided by the second.
+re|Arithmetic|1|1|1|num_real_part|re(x)|0|Real component of a complex number.
+root|Arithmetic|2|2|2|num_root|root(x, n)|0|Principal root of x with integer order n>1; enter the radicand first, then the order.
+roundn|Arithmetic|2|2|2|calc_roundn|roundn(x, decimal_places)|0|Round x to the requested number of decimal places.
+rounds|Arithmetic|2|2|2|calc_rounds|rounds(x, significant_digits)|0|Round x to the requested number of significant digits.
+round|Arithmetic|1|1|1|num_round|round(x)|0|Round to the nearest integer.
+sech|Hyperbolic|1|1|1|num_sech|sech(x)|0|Hyperbolic secant.
+sec|Trigonometric|1|1|1|num_sec|sec(x)|8|Secant of an angle in the selected unit.
+set_bit|Integer and bit operations|2|2|2|calc_set_bit|set_bit(n, bit)|0|Set the zero-based bit of an integer.
+sgn|Arithmetic|1|1|1|num_sgn|sgn(x)|0|Sign of a real value; for non-zero complex z, return z/abs(z). Zero returns zero.
+shl|Integer and bit operations|2|2|2|calc_shl|shl(n, bits)|0|Shift an integer left by the requested number of bits.
+shr|Integer and bit operations|2|2|2|calc_shr|shr(n, bits)|0|Shift an integer right by the requested number of bits.
+sign|Arithmetic|1|1|1|num_sgn|sign(x)|0|Sign of a real value; for non-zero complex z, return z/abs(z). Zero returns zero.
+sinc|Arithmetic|1|1|1|num_sinc|sinc(x)|0|Normalised sinc sin(πx)/(πx), with value 1 at zero.
+sinh|Hyperbolic|1|1|1|num_sinh|sinh(x)|0|Hyperbolic sine.
+sin|Trigonometric|1|1|1|num_sin|sin(x)|5|Sine of an angle in the selected unit.
+sqrt|Arithmetic|1|1|1|num_sqrt|sqrt(x)|0|Principal square root.
+sqr|Arithmetic|1|1|1|num_sqr|sqr(x)|0|Square x.
+square|Arithmetic|1|1|1|num_sqr|square(x)|0|Square x.
+step|Arithmetic|1|1|1|num_step|step(x)|0|Unit step function.
+struve_h|Bessel and Struve|2|2|2|num_struve_H|struve_h(order, x)|0|Struve function H of the given order.
+struve_l|Bessel and Struve|2|2|2|num_struve_L|struve_l(order, x)|0|Modified Struve function L of the given order.
+sub|Arithmetic|2|2|2|num_sub|sub(x, y)|0|Subtract the second operand from the first.
+tanh|Hyperbolic|1|1|1|num_tanh|tanh(x)|0|Hyperbolic tangent.
+tan|Trigonometric|1|1|1|num_tan|tan(x)|7|Tangent of an angle in the selected unit.
+test_bit|Integer and bit operations|2|2|2|calc_test_bit|test_bit(n, bit)|0|Return the value of the zero-based bit of an integer.
+tetragammainv|Gamma and beta|1|1|1|num_tetragammainv|tetragammainv(y)|0|Recover the positive argument whose tetragamma equals y<0.
+tetragamma|Gamma and beta|1|1|1|num_tetragamma|tetragamma(x)|0|Tetragamma, the second derivative of digamma.
+trigammainv|Gamma and beta|1|1|1|num_trigammainv|trigammainv(y)|0|Recover the positive argument whose trigamma equals y>0.
+trigamma|Gamma and beta|1|1|1|num_trigamma|trigamma(x)|0|Trigamma, the first derivative of digamma.
+tri|Arithmetic|1|1|1|num_tri|tri(x)|0|Unit-height triangular pulse on [−1, 1].
+vercos|Trigonometric|1|1|1|num_vercos|vercos(x)|12|Versed cosine of an angle.
+versin|Trigonometric|1|1|1|num_versin|versin(x)|11|Versed sine of an angle.
+xexp|Lambert functions|1|1|1|calc_xexp|xexp(x)|0|Multiply x by eˣ; inverted by Lambert W.
+zatahp|Zeta and polylogarithms|2|2|2|num_zatahp|zatahp(s, a)|0|Derivative of Hurwitz zeta with respect to its exponent s.
+zetah|Zeta and polylogarithms|2|2|2|num_zetah|zetah(s, a)|0|Hurwitz zeta ζ(s, a).
+zetainv|Zeta and polylogarithms|1|1|1|num_zetainv|zetainv(y)|0|Recover the real exponent s>1 whose Riemann zeta equals y>1.
+zetapinv|Zeta and polylogarithms|1|1|1|num_zetapinv|zetapinv(y)|0|Recover the real exponent s>1 whose zeta derivative equals a negative target.
+zetap|Zeta and polylogarithms|1|1|1|num_zetap|zetap(x)|0|First derivative of Riemann zeta.
+zeta|Zeta and polylogarithms|1|1|1|num_zeta|zeta(x)|0|Riemann zeta ζ(x).
