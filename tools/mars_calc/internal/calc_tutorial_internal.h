@@ -190,4 +190,29 @@ size_t calc_practice_infix_key_count(size_t index, bool degrees);
  */
 const calc_practice_key_t *calc_practice_infix_key_at(size_t index, bool degrees, size_t position);
 
+/** @brief One consecutive stage of an authored practice sequence; the title has process lifetime. */
+typedef struct {
+    const char *title; /**< Borrowed stage description, or NULL for a short sequence needing no subdivision. */
+    size_t first; /**< Zero-based first key in the existing RPN or Infix sequence. */
+    size_t count; /**< Number of consecutive keys; every sequence key belongs to exactly one stage. */
+} calc_practice_group_t;
+
+/**
+ * @brief Count logical stages in an exercise's actual keypad sequence.
+ * @param index Zero-based practice index. @param rpn True for RPN; false for Infix.
+ * @return Stage count, or zero for an invalid exercise. A short sequence has one untitled stage.
+ * No allocation, parsing, evaluation or state changes occur; DEG and RAD have the same stage count.
+ */
+size_t calc_practice_group_count(size_t index, bool rpn);
+
+/**
+ * @brief Read a logical stage without changing or duplicating the authored key sequence.
+ * @param index Zero-based practice index. @param rpn True for RPN; false for Infix.
+ * @param degrees True for DEG; false for RAD. @param position Zero-based stage position.
+ * @param group Required caller-owned output; cleared on failure when non-NULL.
+ * @return True for a valid stage, false for invalid arguments. The output owns no resources and needs no release.
+ * Stage lookup uses direct indexing; titles are immutable and borrowed for the process lifetime.
+ */
+bool calc_practice_group_at(size_t index, bool rpn, bool degrees, size_t position, calc_practice_group_t *group);
+
 #endif

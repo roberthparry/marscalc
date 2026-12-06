@@ -12,6 +12,16 @@ floating-point arithmetic, and GNU MPC for multiprecision complex floating-point
 arithmetic. MARS adds further numerical functions, representations and calculator
 facilities. MPZ and MPQ are parts of GMP, not separate libraries.
 
+The accompanying README.md introduces the calculator, illustrates both entry
+modes, links to the Ubuntu downloads and explains how to report problems.
+This README.txt retains the developer build and release instructions.
+
+Calculator-specific generators and distribution utilities are in
+tools/mars_calc/tools/, with shared internal declarations in
+tools/mars_calc/internal/ and distribution regression tests in
+tools/mars_calc/tests/packaging/. Installer recipes and metadata remain in
+packaging/marscalc/. These paths are preserved in the standalone source archive.
+
 GNU GMP: https://gmplib.org/
 GNU MPFR: https://www.mpfr.org/
 GNU MPC: https://www.multiprecision.org/mpc/

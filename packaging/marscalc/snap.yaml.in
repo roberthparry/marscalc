@@ -1,0 +1,44 @@
+name: marscalc
+version: '@VERSION@'
+summary: High-precision desktop scientific calculator with RPN and Infix entry
+description: |
+  Mars Desktop Calculator provides real and complex arithmetic, adjustable
+  precision, fractions, scientific functions, fourteen skins, saved sessions,
+  Undo/Redo and interactive offline Help.
+base: core24
+architectures: [amd64]
+confinement: strict
+grade: devel
+license: MIT
+assumes: [snapd2.66]
+apps:
+  marscalc:
+    command: usr/bin/marscalc-launch
+    plugs: [desktop, desktop-legacy, x11, wayland, audio-playback]
+    slots: [calculator-bus]
+    environment:
+      LD_LIBRARY_PATH: $SNAP/usr/lib/x86_64-linux-gnu:$SNAP/usr/lib/x86_64-linux-gnu/pulseaudio
+      XDG_DATA_DIRS: $SNAP/usr/share:/var/lib/snapd/desktop:/usr/share
+      XDG_CONFIG_HOME: $SNAP_USER_DATA/.config
+      XDG_DATA_HOME: $SNAP_USER_DATA/.local/share
+      XDG_CACHE_HOME: $SNAP_USER_DATA/.cache
+      MARS_CALCULATOR_ASSETS: $SNAP/usr/share/mars/calculator
+      GSETTINGS_SCHEMA_DIR: $SNAP/usr/share/glib-2.0/schemas
+      GDK_PIXBUF_MODULE_FILE: $SNAP/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders.cache
+      FONTCONFIG_FILE: $SNAP/etc/fonts/fonts.conf
+      XKB_CONFIG_ROOT: $SNAP/usr/share/X11/xkb
+      GSK_RENDERER: cairo
+      GDK_DISABLE: gl,vulkan
+      GIO_USE_VFS: local
+plugs:
+  desktop:
+    interface: desktop
+    desktop-file-ids: [org.mars.marscalc.desktop]
+slots:
+  calculator-bus:
+    interface: dbus
+    bus: session
+    name: org.mars.marscalc
+layout:
+  /usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0:
+    bind: $SNAP/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0

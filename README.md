@@ -27,8 +27,12 @@ and the expanded scientific keypad. Click the screenshot to inspect the original
 
 | Ubuntu version | Download | Installation command |
 | --- | --- | --- |
-| 24.04 LTS | [Ubuntu 24.04 package](https://github.com/roberthparry/marscalc/releases/download/v0.1.0/marscalc_0.1.0-1.ubuntu24.04_amd64.deb) | `sudo apt install ./marscalc_0.1.0-1.ubuntu24.04_amd64.deb` |
-| 26.04 LTS | [Ubuntu 26.04 package](https://github.com/roberthparry/marscalc/releases/download/v0.1.0/marscalc_0.1.0-1.ubuntu26.04_amd64.deb) | `sudo apt install ./marscalc_0.1.0-1.ubuntu26.04_amd64.deb` |
+| 24.04 LTS | [Ubuntu 24.04 package](https://github.com/roberthparry/marscalc/releases/download/v0.1.0/marscalc_0.1.0-1.ubuntu24.04_amd64.deb) | `sudo apt install --reinstall ./marscalc_0.1.0-1.ubuntu24.04_amd64.deb` |
+| 26.04 LTS | [Ubuntu 26.04 package](https://github.com/roberthparry/marscalc/releases/download/v0.1.0/marscalc_0.1.0-1.ubuntu26.04_amd64.deb) | `sudo apt install --reinstall ./marscalc_0.1.0-1.ubuntu26.04_amd64.deb` |
+
+The `--reinstall` option also replaces an older build of this pre-release with the
+same package version. The refreshed installers fix mouse-wheel scrolling across
+the stack on Ubuntu 24.04.
 
 After installation, open **Mars Desktop Calculator** from your applications
 menu, or run `marscalc` in a terminal. The calculator window opens; you can pin

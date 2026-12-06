@@ -17,9 +17,40 @@
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_application_internal.h"
 
+static unsigned mapped_keys(GtkWidget *widget)
+{
+    unsigned count = gtk_widget_get_mapped(widget) &&
+                     (gtk_widget_has_css_class(widget, "key") || gtk_widget_has_css_class(widget, "key-menu"));
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        count += mapped_keys(child);
+    return count;
+}
+
 static void precision_positions(GtkWidget *widget, GtkWidget *window, double dx, double dy,
                                 unsigned long positions[4], unsigned *found)
 {
+    if (GTK_IS_SCALE(widget) && gtk_widget_get_mapped(widget)) {
+        GtkNative *native = gtk_widget_get_native(widget);
+        GdkSurface *surface = native ? gtk_native_get_surface(native) : NULL;
+        graphene_rect_t bounds;
+        double nx, ny;
+        if (GDK_IS_X11_SURFACE(surface) && gtk_widget_compute_bounds(widget, GTK_WIDGET(native), &bounds)) {
+            gtk_native_get_surface_transform(native, &nx, &ny);
+            unsigned long track[] = {(unsigned long)lround(bounds.origin.x + nx),
+                                     (unsigned long)lround(bounds.origin.y + ny),
+                                     (unsigned long)lround(bounds.size.width),
+                                     (unsigned long)lround(bounds.size.height),
+                                     gtk_widget_is_sensitive(widget)};
+            G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+            Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+            Window xid = gdk_x11_surface_get_xid(surface);
+            G_GNUC_END_IGNORE_DEPRECATIONS
+            Atom property = XInternAtom(display, "_MARS_CALC_TEST_TRACK_BOUNDS", false);
+            XChangeProperty(display, xid, property, XA_CARDINAL, 32, PropModeReplace,
+                            (const unsigned char *)track, 5);
+            XFlush(display);
+        }
+    }
     if (GTK_IS_BUTTON(widget) && gtk_widget_has_css_class(widget, "precision-step")) {
         const char *label = gtk_button_get_label(GTK_BUTTON(widget));
         unsigned index = label && !strcmp(label, "−") ? 0 : label && !strcmp(label, "+") ? 1 : 2;
@@ -52,9 +83,17 @@ static gboolean publish_positions(gpointer unused)
             unsigned long positions[4] = {0};
             unsigned found = 0;
             precision_positions(GTK_WIDGET(window), GTK_WIDGET(window), dx, dy, positions, &found);
+            /* This pointer fixture deliberately observes X11 windows, including on newer GTK releases. */
+            G_GNUC_BEGIN_IGNORE_DEPRECATIONS
             Window xid = gdk_x11_surface_get_xid(surface);
+            Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+            G_GNUC_END_IGNORE_DEPRECATIONS
+            unsigned long keys = mapped_keys(GTK_WIDGET(window));
+            Atom key_count = XInternAtom(display, "_MARS_CALC_TEST_VISIBLE_KEYS", false);
+            XChangeProperty(display, xid, key_count, XA_CARDINAL, 32, PropModeReplace,
+                            (const unsigned char *)&keys, 1);
+            XFlush(display);
             if (found == 3 && (xid != previous_window || memcmp(previous, positions, sizeof(previous)))) {
-                Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
                 Atom property = XInternAtom(display, "_MARS_CALC_TEST_PRECISION_POSITIONS", false);
                 XChangeProperty(display, xid, property, XA_CARDINAL, 32, PropModeReplace,
                                 (const unsigned char *)positions, 4);

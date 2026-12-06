@@ -1509,7 +1509,8 @@ number_t num_erfcinv(const number_t number);
  * @param[in] branch Borrowed integer branch selector; not consumed.
  * @param[in] number Borrowed real or complex argument; not consumed or modified.
  * @return Owned value, or NaN for an invalid branch, unsupported domain or failed convergence.
- * Release with num_destroy(); numeric precision follows the participating operands.
+ * Release with num_destroy(); numeric precision follows the participating argument. MPFR/MPC branches use
+ * guarded refinement without a double-double intermediate. The branch selector must fit a signed int.
  */
 number_t num_lambert_Wn(const number_t branch, const number_t number);
 
@@ -1517,6 +1518,7 @@ number_t num_lambert_Wn(const number_t branch, const number_t number);
  * @brief Evaluate the principal branch W_0 of Lambert W.
  * @param[in] number Borrowed real or complex argument; not consumed or modified.
  * @return Owned value at the participating precision, or NaN on failure; release with num_destroy().
+ * Complex MPFR/MPC arguments retain their arbitrary precision through guarded refinement.
  */
 number_t num_lambert_W0(const number_t number);
 
@@ -1524,6 +1526,7 @@ number_t num_lambert_W0(const number_t number);
  * @brief Evaluate the minus-one branch W_-1 of Lambert W.
  * @param[in] number Borrowed real or complex argument; not consumed or modified.
  * @return Owned value at the participating precision, or NaN on failure; release with num_destroy().
+ * Real arguments outside [-1/e, 0) use the complex branch at the participating precision.
  */
 number_t num_lambert_Wm1(const number_t number);
 

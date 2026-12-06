@@ -504,4 +504,3 @@ string_t *number_constant_format(number_const_id_t id, mpfr_prec_t precision,
     mpfr_clears(lower, upper, (mpfr_ptr)0);
     return result;
 }
-

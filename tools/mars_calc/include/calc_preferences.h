@@ -12,10 +12,12 @@
 
 #include "calc_engine.h"
 
-/** @brief Default window dimensions and the supported per-dimension bound, in logical pixels. */
+/** @brief Fresh-launch defaults and the supported window bound, in logical pixels and precision bits. */
 enum {
-    CALC_WINDOW_DEFAULT_WIDTH = 640, /**< Initial width when no valid saved width is available. */
-    CALC_WINDOW_DEFAULT_HEIGHT = 720, /**< Initial height when no valid saved height is available. */
+    CALC_PREFERENCES_DEFAULT_PRECISION = 320, /**< Initial working precision, displayed as 97 decimal digits. */
+    CALC_PREFERENCES_DEFAULT_SKIN = 5, /**< Saturn in the shared, contiguous skin catalogue. */
+    CALC_WINDOW_DEFAULT_WIDTH = 830, /**< Compact full keypad: eight columns, including two optional columns. */
+    CALC_WINDOW_DEFAULT_HEIGHT = 942, /**< Full ten-row keypad below the initial stack and answer display. */
     CALC_WINDOW_SIZE_LIMIT = 32768 /**< Largest accepted saved width or height. */
 };
 
@@ -23,7 +25,7 @@ enum {
 typedef struct {
     calc_mode_t mode; /**< Infix or RPN entry convention. */
     unsigned precision; /**< Working precision in bits, from 53 to 262144. */
-    unsigned skin; /**< Shared skin identifier from 0 to 63; unavailable skins fall back to Earth in the GUI. */
+    unsigned skin; /**< Shared skin identifier from 0 to 63; unavailable skins fall back to Saturn in the GUI. */
     calc_angle_mode_t angles; /**< Circular angle convention; radians by default. */
     unsigned width; /**< Window width in logical pixels; zero requests the default width when saving. */
     unsigned height; /**< Window height in logical pixels; zero requests the default height when saving. */
@@ -31,7 +33,7 @@ typedef struct {
 } calc_preferences_t;
 
 /**
- * @brief Set initial Infix, 256-bit, Earth, radians, silent and 640 by 720 window preferences.
+ * @brief Set initial RPN, 97-digit (320-bit), Saturn, radians, silent and 830 by 942 window preferences.
  * @param preferences Required destination; NULL is accepted without action.
  */
 void calc_preferences_defaults(calc_preferences_t *preferences);

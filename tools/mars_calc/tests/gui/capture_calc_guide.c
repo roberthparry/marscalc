@@ -25,10 +25,27 @@
 
 #include "file-t.h"
 #include "format-t.h"
+#include "calc_session.h"
 
 static Bool (*fake_key)(Display *, unsigned int, Bool, unsigned long);
 static Bool (*fake_button)(Display *, unsigned int, Bool, unsigned long);
 static Bool (*fake_motion)(Display *, int, int, int, unsigned long);
+
+static bool capture_session(const string_t *preferences, const char *mode, const char *angle,
+                            unsigned precision, bool stack)
+{
+    calc_t *calculator = calc_new();
+    calc_session_view_t view = {.input = string_new(), .stack = stack};
+    string_t *path = calc_session_path(preferences);
+    bool ok = calculator && view.input && path &&
+              calc_set_mode(calculator, !strcmp(mode, "rpn") ? CALC_RPN : CALC_INFIX) &&
+              calc_set_angle_mode(calculator, !strcmp(angle, "degrees") ? CALC_DEGREES : CALC_RADIANS) &&
+              calc_set_precision(calculator, precision) && calc_session_save(path, calculator, &view);
+    string_free(path);
+    calc_session_view_clear(&view);
+    calc_free(calculator);
+    return ok;
+}
 
 static void key(Display *display, KeySym symbol)
 {
@@ -208,6 +225,17 @@ static void prepare_fraction(Display *display, const XWindowAttributes *main)
     click(display, main->x + main->width * 7 / 12, main->y + main->height - 45);
 }
 
+static void resize_calculator(Display *display, unsigned width, unsigned height)
+{
+    XWindowAttributes geometry;
+    Window window = calculator_window(display, &geometry);
+    if (window) {
+        XResizeWindow(display, window, width, height);
+        XFlush(display);
+        usleep(400000);
+    }
+}
+
 static void prepare_stack_space(Display *display, const XWindowAttributes *main)
 {
     prepare_stack(display, main);
@@ -232,13 +260,13 @@ static void prepare_stack_space(Display *display, const XWindowAttributes *main)
         key(display, short_imaginary[i]);
         usleep(300000);
     }
-    XWindowAttributes geometry;
-    Window window = calculator_window(display, &geometry);
-    if (window) {
-        XResizeWindow(display, window, 800, 815);
-        XFlush(display);
-        usleep(400000);
-    }
+    resize_calculator(display, 800, 815);
+}
+
+static void prepare_scientific_stack(Display *display, const XWindowAttributes *main)
+{
+    prepare_stack_space(display, main);
+    resize_calculator(display, 1280, 1054);
 }
 
 static void prepare_dms(Display *display, const XWindowAttributes *main)
@@ -308,22 +336,25 @@ int main(int argc, char **argv)
     }
     static const struct {
         const char *name, *mode, *angle;
-        unsigned skin, width, height;
-        bool popup;
+        unsigned skin, width, height, precision;
+        bool popup, stack;
         void (*prepare)(Display *, const XWindowAttributes *);
     } scenes[] = {
-        {"infix-earth",       "infix", "radians", 0,  640,  774, false, prepare_infix    },
-        {"rpn-neptune",       "rpn",   "radians", 6,  640,  774, false, prepare_percent  },
-        {"fraction-earth",    "infix", "radians", 0,  640,  774, false, prepare_fraction },
-        {"angles-mars",       "infix", "degrees", 1,  640,  774, false, prepare_dms      },
-        {"settings-mars",     "infix", "degrees", 1,  640,  774, true,  prepare_settings },
-        {"functions-neptune", "infix", "radians", 6,  640,  774, true,  prepare_functions},
-        {"wide-earth",        "infix", "radians", 0, 1100,  774, false, prepare_infix    },
-        {"tall-neptune",      "infix", "radians", 6,  640, 1134, false, prepare_infix    },
-        {"numeric-saturn",    "rpn",   "degrees", 5, 1280,  954, false, prepare_percent  },
-        {"answer-saturn",     "infix", "radians", 5,  640,  774, false, prepare_complex  },
-        {"stack-saturn",      "rpn",   "radians", 5,  640,  720, false, prepare_stack      },
-        {"stack-space-saturn","rpn",   "radians", 5,  640,  720, false, prepare_stack_space}
+        {"startup-saturn",    "rpn",   "radians", 5,  830,  942, 320, false, true,  NULL             },
+        {"infix-earth",       "infix", "radians", 0,  640,  774, 256, false, false, prepare_infix    },
+        {"rpn-neptune",       "rpn",   "radians", 6,  640,  774, 256, false, false, prepare_percent  },
+        {"fraction-earth",    "infix", "radians", 0,  640,  774, 256, false, false, prepare_fraction },
+        {"angles-mars",       "infix", "degrees", 1,  640,  774, 256, false, false, prepare_dms      },
+        {"settings-mars",     "infix", "degrees", 1,  640,  774, 256, true,  false, prepare_settings },
+        {"functions-neptune", "infix", "radians", 6,  640,  774, 256, true,  false, prepare_functions},
+        {"wide-earth",        "infix", "radians", 0, 1100,  774, 256, false, false, prepare_infix    },
+        {"tall-neptune",      "infix", "radians", 6,  640, 1134, 256, false, false, prepare_infix    },
+        {"numeric-saturn",    "rpn",   "degrees", 5, 1280,  954, 256, false, false, prepare_percent  },
+        {"answer-saturn",     "infix", "radians", 5,  640,  774, 256, false, false, prepare_complex  },
+        {"stack-saturn",      "rpn",   "radians", 5,  640,  720, 256, false, false, prepare_stack      },
+        {"stack-space-saturn","rpn",   "radians", 5,  640,  720, 256, false, false, prepare_stack_space},
+        {"scientific_stack_saturn", "rpn", "radians", 5, 640, 720, 256, false, false, prepare_scientific_stack},
+        {"scientific_infix_earth", "infix", "radians", 0, 1100, 874, 256, false, false, prepare_complex}
     };
     bool ok = true;
     for (unsigned i = 0; ok && i < sizeof scenes / sizeof *scenes; ++i) {
@@ -331,14 +362,16 @@ int main(int argc, char **argv)
         if (argc == 5 && strcmp(argv[4], scenes[i].name))
             continue;
         string_t *path = fmt_string("{work}/{name}.conf", FMT(work, argv[3]), FMT(name, scenes[i].name));
-        string_t *record = fmt_string("mode={mode}\nprecision=256\nskin={skin}\nangle={angle}\n"
+        string_t *record = fmt_string("mode={mode}\nprecision={precision}\nskin={skin}\nangle={angle}\n"
                                       "width={width}\nheight={height}\n",
                                       FMT(mode, scenes[i].mode), FMT(skin, scenes[i].skin), FMT(angle, scenes[i].angle),
-                                      FMT(width, scenes[i].width), FMT(height, scenes[i].height));
+                                      FMT(width, scenes[i].width), FMT(height, scenes[i].height),
+                                      FMT(precision, scenes[i].precision));
         file_t *preferences = path ? file_new(path) : NULL;
         ok = preferences && record && file_write_all_text(preferences, record) &&
              !setenv("MARS_CALCULATOR_CONFIG", string_c_str(path), 1);
         file_free(preferences);
+        ok = ok && capture_session(path, scenes[i].mode, scenes[i].angle, scenes[i].precision, scenes[i].stack);
         string_free(record);
         string_free(path);
         if (!ok)
@@ -356,7 +389,8 @@ int main(int argc, char **argv)
         Window window = calculator_window(display, &main);
         if (window) {
             usleep(300000);
-            scenes[i].prepare(display, &main);
+            if (scenes[i].prepare)
+                scenes[i].prepare(display, &main);
             fake_motion(display, DefaultScreen(display), 950, 1150, 0);
             XFlush(display);
             usleep(400000);

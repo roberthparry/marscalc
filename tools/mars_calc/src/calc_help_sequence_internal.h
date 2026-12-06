@@ -27,7 +27,7 @@
 GtkWidget *calc_help_sequence_new(bool rpn, bool degrees);
 
 /**
- * @brief Wrap the entry topic's scroll view with a formula overlay that follows the current lesson.
+ * @brief Wrap the entry topic's scroll view with a formula overlay following its current lesson or practice exercise.
  * @param scroll Unparented page scroll view; the returned widget takes GTK ownership when parented.
  * @return Floating overlay for parenting. It owns its pinning state and disconnects its signals on release.
  * Allocation exhaustion is process-fatal. Scroll updates are coalesced without frame polling.
@@ -38,7 +38,8 @@ GtkWidget *calc_help_sequence_pin_wrap(GtkScrolledWindow *scroll);
  * @brief Bind a newly built lesson set to its page's formula overlay, including after an angle-mode change.
  * @param wrapper Borrowed widget from calc_help_sequence_pin_wrap(); invalid wrappers are ignored.
  * @param lessons Borrowed widget from calc_help_sequence_new(), or NULL to detach; retained through a weak reference only.
- * @note The original lesson remains in normal document flow. Its formula is pinned only while that lesson is current.
+ * @note Original formulas remain in normal document flow. A formula is pinned only within its own lesson or
+ * practice exercise and is released before covering the next section. Rebinding also resets any practice pin.
  */
 void calc_help_sequence_pin_bind(GtkWidget *wrapper, GtkWidget *lessons);
 

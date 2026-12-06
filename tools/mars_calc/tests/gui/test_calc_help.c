@@ -347,6 +347,82 @@ static bool infix_walkthroughs(GtkWidget *page, bool degrees)
     return ok && count == calc_tutorial_count();
 }
 
+static bool formula_structure(GtkWidget *widget, unsigned *fractions, unsigned *superscripts)
+{
+    bool ok = true;
+    if (GTK_IS_LABEL(widget)) {
+        const char *text = gtk_label_get_text(GTK_LABEL(widget));
+        ok = !gtk_label_get_wrap(GTK_LABEL(widget)) && !strchr(text, '^') && !strstr(text, "÷");
+        *superscripts += gtk_label_get_use_markup(GTK_LABEL(widget)) &&
+                         strstr(gtk_label_get_label(GTK_LABEL(widget)), "<sup>") != NULL;
+    }
+    if (gtk_widget_has_css_class(widget, "help-math-fraction")) {
+        ++*fractions;
+        GtkWidget *numerator = gtk_widget_get_first_child(widget);
+        GtkWidget *bar = numerator ? gtk_widget_get_next_sibling(numerator) : NULL;
+        GtkWidget *denominator = bar ? gtk_widget_get_next_sibling(bar) : NULL;
+        ok = GTK_IS_BOX(widget) && gtk_orientable_get_orientation(GTK_ORIENTABLE(widget)) == GTK_ORIENTATION_VERTICAL &&
+             numerator && GTK_IS_SEPARATOR(bar) && denominator && !gtk_widget_get_next_sibling(denominator) && ok;
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        ok = formula_structure(child, fractions, superscripts) && ok;
+    return ok;
+}
+
+static bool practice_formula(GtkWidget *question, size_t index, bool degrees)
+{
+    const calc_practice_t *practice = calc_practice_at(index, degrees);
+    GtkWidget *formula = find_name(question, "marscalc-practice-formula");
+    if (index < 7) return formula && has_text(formula, practice->algebra);
+    static const struct { const char *top, *bottom; unsigned fractions; } expected[] = {
+        {"1 + 2i", "1 − 2i", 1},
+        {"√(9² + 40²) + ln(e³) + 3 + 2i", "√(5² + 12²) − log₁₀(100)", 1},
+        {"(2 + 3i)³ + (1 − 2i)²", "(2 − i)(1 + i)", 1},
+        {"(2 + 3i)³ + √(5² + 12²)", "(1 − i)(2 + i)", 1},
+        {"(2 + 3i)³ + (1 − 2i)²", "+ log₁₀(1000)", 3},
+    };
+    unsigned fractions = 0, superscripts = 0;
+    bool ok = formula && gtk_widget_has_css_class(formula, "help-algebra") &&
+              formula_structure(formula, &fractions, &superscripts) &&
+              fractions == expected[index - 7].fractions && superscripts == (index == 11) &&
+              has_text(formula, expected[index - 7].top) && has_text(formula, expected[index - 7].bottom);
+    if (index >= 10)
+        ok = has_text(formula, degrees ? "sin(30°)" : "sin(π/6)") &&
+             !has_text(formula, degrees ? "sin(π/6)" : "sin(30°)") && ok;
+    if (index == 11)
+        ok = has_text(formula, "ln(e√(9² + 40²))") && has_text(formula, "(2 − i)(1 + i)") && ok;
+    return ok;
+}
+
+static bool practice_key_groups(GtkWidget *keys, size_t index, bool rpn, bool degrees)
+{
+    if (!GTK_IS_BOX(keys)) return false;
+    const calc_practice_t *practice = calc_practice_at(index, degrees);
+    size_t expected_groups = calc_practice_group_count(index, rpn), groups = 0, visited = 0;
+    for (GtkWidget *stage = gtk_widget_get_first_child(keys); stage; stage = gtk_widget_get_next_sibling(stage)) {
+        if (g_strcmp0(gtk_widget_get_name(stage), "marscalc-practice-key-group")) continue;
+        calc_practice_group_t group;
+        if (!calc_practice_group_at(index, rpn, degrees, groups, &group) || group.first != visited || !group.count)
+            return false;
+        if (group.title && !has_text(stage, group.title)) return false;
+        GtkWidget *flow = gtk_widget_get_last_child(stage);
+        if (!GTK_IS_FLOW_BOX(flow)) return false;
+        for (size_t i = 0; i < group.count; ++i) {
+            const calc_practice_key_t *key = rpn ? calc_practice_key_at(practice, visited) :
+                                                 calc_practice_infix_key_at(index, degrees, visited);
+            GtkFlowBoxChild *child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(flow), (int)i);
+            GtkWidget *label = child ? gtk_flow_box_child_get_child(child) : NULL;
+            if (!key || !GTK_IS_LABEL(label) || g_strcmp0(gtk_label_get_text(GTK_LABEL(label)), key->caption) ||
+                !gtk_widget_has_css_class(label, key->style)) return false;
+            ++visited;
+        }
+        if (gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(flow), (int)group.count)) return false;
+        ++groups;
+    }
+    size_t presses = rpn ? practice->count : calc_practice_infix_key_count(index, degrees);
+    return groups == expected_groups && visited == presses && presses > 2;
+}
+
 static bool practice_answers(GtkWidget *page, bool rpn, bool degrees)
 {
     GtkWidget *root = find_name(page, "marscalc-sequence-practice");
@@ -360,25 +436,14 @@ static bool practice_answers(GtkWidget *page, bool rpn, bool degrees)
         GtkWidget *button = find_name(question, "marscalc-rpn-show-answer");
         GtkWidget *reveal = find_name(question, "marscalc-rpn-answer");
         if (!GTK_IS_TOGGLE_BUTTON(button) || !GTK_IS_REVEALER(reveal)) return false;
-        ok = practice == calc_practice_at(count, degrees) && has_text(question, practice->algebra) &&
+        ok = practice == calc_practice_at(count, degrees) && practice_formula(question, count, degrees) &&
              !gtk_revealer_get_reveal_child(GTK_REVEALER(reveal)) && ok;
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), true);
         ok = gtk_revealer_get_reveal_child(GTK_REVEALER(reveal)) && has_text(reveal, practice->answer) &&
              has_text(reveal, rpn ? practice->working : practice->infix_working) && has_text(reveal, practice->infix) &&
              !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "Hide answer") && ok;
         GtkWidget *keys = find_name(reveal, "marscalc-practice-keypad");
-        size_t presses = rpn ? practice->count : calc_practice_infix_key_count(count, degrees);
-        ok = GTK_IS_FLOW_BOX(keys) && presses > 2 && !has_text(reveal, "Type the expression below") && ok;
-        for (size_t i = 0; ok && i < presses; ++i) {
-            const calc_practice_key_t *key = rpn ? calc_practice_key_at(practice, i) :
-                                                 calc_practice_infix_key_at(count, degrees, i);
-            GtkFlowBoxChild *child = gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(keys), (int)i);
-            GtkWidget *label = child ? gtk_flow_box_child_get_child(child) : NULL;
-            ok = key && GTK_IS_LABEL(label) && !g_strcmp0(gtk_label_get_text(GTK_LABEL(label)), key->caption) &&
-                 gtk_widget_has_css_class(label, key->style) && ok;
-        }
-        if (ok)
-            ok = !gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(keys), (int)presses);
+        ok = practice_key_groups(keys, count, rpn, degrees) && !has_text(reveal, "Type the expression below") && ok;
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), false);
         ok = !gtk_revealer_get_reveal_child(GTK_REVEALER(reveal)) &&
              !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "Show answer") && ok;
@@ -442,6 +507,82 @@ static bool pinned_formulas(GtkWidget *page, GtkWidget *pages)
     gtk_adjustment_set_value(position, 0);
     settle();
     ok = !gtk_widget_get_visible(pinned) && count == calc_tutorial_count() && ok;
+    gtk_stack_set_visible_child(GTK_STACK(pages), previous_page);
+    settle();
+    return ok;
+}
+
+static void formula_labels(GtkWidget *widget, GString *text)
+{
+    if (GTK_IS_LABEL(widget)) {
+        g_string_append(text, gtk_label_get_text(GTK_LABEL(widget)));
+        g_string_append_c(text, '\n');
+    }
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        formula_labels(child, text);
+}
+
+static bool pinned_practice_formulas(GtkWidget *page, GtkWidget *pages, bool leave_pinned)
+{
+    GtkWidget *previous_page = gtk_stack_get_visible_child(GTK_STACK(pages));
+    gtk_stack_set_visible_child(GTK_STACK(pages), page);
+    settle();
+    GtkWidget *scroll = gtk_overlay_get_child(GTK_OVERLAY(page));
+    GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(scroll));
+    GtkWidget *content = GTK_IS_VIEWPORT(viewport) ? gtk_viewport_get_child(GTK_VIEWPORT(viewport)) : viewport;
+    GtkWidget *practice = find_name(page, "marscalc-sequence-practice");
+    GtkWidget *pinned = find_name(page, "marscalc-entry-pinned-formula");
+    if (!practice || !pinned) return false;
+    GtkAdjustment *position = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+    unsigned count = 0;
+    bool ok = true;
+    for (GtkWidget *question = gtk_widget_get_first_child(practice); question;
+         question = gtk_widget_get_next_sibling(question)) {
+        if (!g_object_get_data(G_OBJECT(question), "calc-sequence-practice")) continue;
+        GtkWidget *formula = find_name(question, "marscalc-practice-formula");
+        if (!formula || !gtk_widget_has_css_class(formula, "help-algebra")) continue;
+        GtkWidget *answer = find_name(question, "marscalc-rpn-show-answer");
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(answer), true);
+        settle();
+        GtkWidget *keys = find_name(question, "marscalc-practice-keypad");
+        graphene_rect_t original = {0}, key_bounds = {0}, first = {0}, second = {0};
+        if (!keys || !gtk_widget_compute_bounds(formula, content, &original) ||
+            !gtk_widget_compute_bounds(keys, content, &key_bounds)) return false;
+        double top = key_bounds.origin.y, height = gtk_adjustment_get_upper(position);
+        gtk_adjustment_set_value(position, top);
+        settle();
+        GString *expected = g_string_new(NULL), *actual = g_string_new(NULL);
+        formula_labels(formula, expected);
+        formula_labels(pinned, actual);
+        ok = gtk_widget_get_visible(pinned) && g_string_equal(expected, actual) && labels_inside(pinned, pinned) &&
+             gtk_widget_compute_bounds(pinned, page, &first) && fabsf(first.origin.y) < 1 &&
+             fabs(gtk_adjustment_get_upper(position) - height) < 1 &&
+             fabs(gtk_adjustment_get_value(position) - top) < 1 && ok;
+        g_string_free(expected, true);
+        g_string_free(actual, true);
+        gtk_adjustment_set_value(position, top + 24);
+        settle();
+        ok = gtk_widget_get_visible(pinned) && labels_inside(pinned, pinned) &&
+             gtk_widget_compute_bounds(pinned, page, &second) && fabsf(first.origin.y - second.origin.y) < 1 &&
+             fabs(gtk_adjustment_get_value(position) - top - 24) < 1 && ok;
+        ++count;
+        if (leave_pinned && !gtk_widget_get_next_sibling(question))
+            return ok && count == 5;
+        gtk_adjustment_set_value(position, original.origin.y);
+        settle();
+        ok = !gtk_widget_get_visible(pinned) && ok;
+        GtkWidget *next = gtk_widget_get_next_sibling(question);
+        graphene_rect_t next_bounds;
+        if (next && gtk_widget_compute_bounds(next, content, &next_bounds)) {
+            gtk_adjustment_set_value(position, next_bounds.origin.y);
+            settle();
+            ok = !gtk_widget_get_visible(pinned) && ok;
+        }
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(answer), false);
+    }
+    gtk_adjustment_set_value(position, 0);
+    settle();
+    ok = !gtk_widget_get_visible(pinned) && count == 5 && ok;
     gtk_stack_set_visible_child(GTK_STACK(pages), previous_page);
     settle();
     return ok;
@@ -626,10 +767,11 @@ int main(int argc, char **argv)
                    "Infix Help consistently explains prefix calls, explicit ans and literal operator shortcuts") && ok;
         ok = check(!g_strcmp0(gtk_stack_page_get_title(gtk_stack_get_page(GTK_STACK(pages), rpn_page)),
                              "Key sequence entry") && infix_walkthroughs(rpn_page, false) &&
-                   practice_answers(rpn_page, false, false),
+                   practice_answers(rpn_page, false, false) && pinned_practice_formulas(rpn_page, pages, false),
                    "Infix RAD uses its own topic title, single-display key traces and the same practice questions") && ok;
         calc_help_set_angle_mode(help, true);
-        ok = check(infix_walkthroughs(rpn_page, true) && practice_answers(rpn_page, false, true),
+        ok = check(infix_walkthroughs(rpn_page, true) && practice_answers(rpn_page, false, true) &&
+                   pinned_practice_formulas(rpn_page, pages, false),
                    "Infix DEG refreshes single-display typing and mathematical practice working") && ok;
         calc_help_set_angle_mode(help, false);
         calc_help_set_key_mode(help, true);
@@ -649,16 +791,24 @@ int main(int argc, char **argv)
                    "RAD walkthrough algebra, each forward/backward key and stack state match the current angle mode") && ok;
         ok = check(pinned_formulas(rpn_page, pages),
                    "The full formula fits its pinned panel while scrolling and advancing without shifting content") && ok;
+        ok = check(pinned_practice_formulas(rpn_page, pages, true),
+                   "Practice fractions stay fixed above grouped keys, release between questions and never shift content") && ok;
         GtkWidget *old_lessons = find_name(rpn_page, "marscalc-help-sequences");
-        GWeakRef lesson_lifetime;
+        GtkWidget *old_pin = find_name(rpn_page, "marscalc-entry-pinned-formula");
+        GWeakRef lesson_lifetime, formula_lifetime;
         g_weak_ref_init(&lesson_lifetime, G_OBJECT(old_lessons));
+        g_weak_ref_init(&formula_lifetime, G_OBJECT(gtk_widget_get_first_child(old_pin)));
         calc_help_set_angle_mode(help, true);
         settle();
         GObject *retained_lessons = g_weak_ref_get(&lesson_lifetime);
+        GObject *retained_formula = g_weak_ref_get(&formula_lifetime);
+        ok = check(!retained_formula, "Changing angle mode releases the preceding pinned practice formula") && ok;
+        g_clear_object(&retained_formula);
+        g_weak_ref_clear(&formula_lifetime);
         ok = check(!retained_lessons && walkthroughs(rpn_page, true) && has_text(rpn_page, "sin(30°)") &&
                    !has_text(rpn_page, "sin(π/6)"),
                    "Changing to DEG replaces and releases the RAD walkthrough and updates every snapshot") && ok;
-        ok = check(practice_answers(rpn_page, true, true),
+        ok = check(practice_answers(rpn_page, true, true) && pinned_practice_formulas(rpn_page, pages, false),
                    "DEG exercises refresh their angles and independently revealable answers") && ok;
         g_clear_object(&retained_lessons);
         g_weak_ref_clear(&lesson_lifetime);
@@ -911,6 +1061,9 @@ int main(int argc, char **argv)
     if (themed)
         ok = check(topic_control_layout(help, guide, pages),
                    "Infix and RPN control rows fit wide and narrow topics without overlapping their prose") && ok;
+    if (themed)
+        ok = check(pinned_practice_formulas(gtk_stack_get_child_by_name(GTK_STACK(pages), "entry"), pages, false),
+                   "The themed practice pin contains complete nested fractions while scrolling grouped keys") && ok;
     if (argc == 3 && themed) {
         calc_skin_apply(skins, 0, palette, GTK_PICTURE(picture));
         string_t *logo = calc_skin_icon_svg(skins, 0);
@@ -929,6 +1082,43 @@ int main(int argc, char **argv)
         gtk_stack_set_visible_child_name(GTK_STACK(pages), "reference");
         settle();
         ok = check(image(GTK_WIDGET(guide), argv[2], "functions"), "Reference screenshot shows caption, guidance and tick") && ok;
+        gtk_editable_set_text(GTK_EDITABLE(search), "");
+        calc_help_set_angle_mode(help, false);
+        gtk_stack_set_visible_child_name(GTK_STACK(pages), "entry");
+        settle();
+        GtkWidget *entry = gtk_stack_get_visible_child(GTK_STACK(pages));
+        GtkWidget *practice = find_name(entry, "marscalc-sequence-practice");
+        GtkWidget *scroll = gtk_overlay_get_child(GTK_OVERLAY(entry));
+        GtkWidget *viewport = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(scroll));
+        GtkWidget *content = GTK_IS_VIEWPORT(viewport) ? gtk_viewport_get_child(GTK_VIEWPORT(viewport)) : viewport;
+        unsigned exercise = 0;
+        for (GtkWidget *question = gtk_widget_get_first_child(practice); question;
+             question = gtk_widget_get_next_sibling(question)) {
+            if (!g_object_get_data(G_OBJECT(question), "calc-sequence-practice")) continue;
+            if (++exercise < 8) continue;
+            char *name = g_strdup_printf("practice-%u", exercise);
+            graphene_rect_t bounds;
+            bool measured = gtk_widget_compute_bounds(question, content, &bounds);
+            if (measured)
+                gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)), bounds.origin.y);
+            settle();
+            ok = check(measured && image(GTK_WIDGET(guide), argv[2], name),
+                       "Practice formula screenshot uses the native fraction layout") && ok;
+            g_free(name);
+            if (exercise == 12) {
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(find_name(question, "marscalc-rpn-show-answer")), true);
+                gtk_window_set_default_size(guide, 1000, 1250);
+                settle();
+                GtkWidget *keys = find_name(question, "marscalc-practice-keypad");
+                measured = gtk_widget_compute_bounds(keys, content, &bounds);
+                if (measured)
+                    gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)),
+                                             bounds.origin.y);
+                settle();
+                ok = check(measured && image(GTK_WIDGET(guide), argv[2], "practice-groups"),
+                           "Long practice sequences show their numbered mathematical stages") && ok;
+            }
+        }
     }
     g_object_unref(picture);
     calc_skins_free(skins);

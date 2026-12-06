@@ -3,7 +3,8 @@ ifeq ($(abspath $(firstword $(MAKEFILE_LIST))),$(abspath $(lastword $(MAKEFILE_L
 .DEFAULT_GOAL := all
 MARS_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 DEBUG ?= 0
-.PHONY: all test run clean install-marscalc uninstall-marscalc package-marscalc release-marscalc check-marscalc-release
+.PHONY: all test run clean install-marscalc uninstall-marscalc package-marscalc release-marscalc check-marscalc-release \
+    snap-marscalc check-marscalc-snap
 all:
 	+$(MAKE) --no-print-directory -C "$(MARS_ROOT)" DEBUG=$(DEBUG) calculator
 test:
@@ -12,7 +13,7 @@ run:
 	+$(MAKE) --no-print-directory -C "$(MARS_ROOT)" DEBUG=$(DEBUG) calculator-run
 clean:
 	+$(MAKE) --no-print-directory -C "$(MARS_ROOT)" clean-calculator
-install-marscalc uninstall-marscalc package-marscalc release-marscalc check-marscalc-release:
+install-marscalc uninstall-marscalc package-marscalc release-marscalc check-marscalc-release snap-marscalc check-marscalc-snap:
 	+$(MAKE) --no-print-directory -C "$(MARS_ROOT)" DEBUG=$(DEBUG) $@
 else
 CALC_BUILD_DIR := tools/mars_calc/build/$(notdir $(BUILD_DIR))
@@ -26,7 +27,8 @@ CALC_CORE_SRCS := tools/mars_calc/src/calc_angles.c tools/mars_calc/src/calc_ann
     tools/mars_calc/src/calc_engine.c tools/mars_calc/src/calc_history.c \
     tools/mars_calc/src/calc_format.c tools/mars_calc/src/calc_key_families.c \
     tools/mars_calc/src/calc_keypad.c tools/mars_calc/src/calc_layout.c \
-    tools/mars_calc/src/calc_math.c tools/mars_calc/src/calc_practice.c tools/mars_calc/src/calc_tutorial.c \
+    tools/mars_calc/src/calc_math.c tools/mars_calc/src/calc_practice.c tools/mars_calc/src/calc_practice_groups.c \
+    tools/mars_calc/src/calc_tutorial.c \
     tools/mars_calc/src/calc_infix_tutorial.c \
     tools/mars_calc/src/calc_operations.c \
     tools/mars_calc/src/calc_parse.c tools/mars_calc/src/calc_preferences.c \
@@ -40,7 +42,7 @@ CALC_GUI_SRCS := tools/mars_calc/src/calc_chooser.c tools/mars_calc/src/calc_des
     tools/mars_calc/src/calc_display.c tools/mars_calc/src/calc_help.c tools/mars_calc/src/calc_help_credits.c \
     tools/mars_calc/src/calc_help_reference.c \
     tools/mars_calc/src/calc_help_topics.c tools/mars_calc/src/calc_help_sequence.c tools/mars_calc/src/calc_help_usage.c \
-    tools/mars_calc/src/calc_icon.c \
+    tools/mars_calc/src/calc_help_formula.c tools/mars_calc/src/calc_icon.c \
     tools/mars_calc/src/calc_key_groups.c \
     tools/mars_calc/src/calc_main.c \
     tools/mars_calc/src/calc_smoke_entry.c \
@@ -78,7 +80,7 @@ CALC_HELP_CAPTURE := $(CALC_BUILD_DIR)/tools/capture_calc_help
 CALC_HELP_IMAGE := tools/mars_calc/assets/help-usage.png
 CALC_CLICK_SOUND := tools/mars_calc/assets/button-tap.wav
 CALC_HELP_OBJS := $(addprefix $(CALC_BUILD_DIR)/,calc_help.o calc_help_credits.o calc_help_reference.o calc_help_topics.o \
-    calc_help_sequence.o calc_help_usage.o calc_header.o calc_icon.o calc_skin.o calc_settings.o)
+    calc_help_sequence.o calc_help_usage.o calc_help_formula.o calc_header.o calc_icon.o calc_skin.o calc_settings.o)
 CALC_SCREENSHOT_DIR ?= docs/images/marscalc
 CALC_XVFB_RUN ?= xvfb-run
 # Exercise the native desktop libraries rather than inherited editor Snap module and locale paths.
@@ -86,7 +88,8 @@ CALC_XVFB_RUN ?= xvfb-run
 CALC_VERIFY_ENV := env -u LOCPATH -u GIO_MODULE_DIR -u GIO_EXTRA_MODULES -u GTK_PATH -u GTK_EXE_PREFIX \
     -u GTK_DATA_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u GSK_RENDERER -u GDK_DISABLE
 
-$(CALC_BUILD_DIR)/generate_calc_functions: tools/generate_calc_functions.c tools/mars_calc/internal/calc_keypad_internal.h tools/mars_calc/Makefile $(MARSCALC_STATIC_LIB)
+$(CALC_BUILD_DIR)/generate_calc_functions: tools/mars_calc/tools/generate_calc_functions.c \
+    tools/mars_calc/internal/calc_keypad_internal.h tools/mars_calc/Makefile $(MARSCALC_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
 
@@ -116,6 +119,31 @@ package-marscalc:
 SOURCE_VERSION ?= 0.1.0
 SOURCE_PACKAGE_DIR ?= $(abspath build/packages/marscalc)
 
+# Keep unpublished rebuilds under the same version and filenames; change only for an explicitly requested release.
+CALC_SNAP_VERSION ?= 0.1.0-snap
+CALC_SNAP_DIR ?= $(abspath build/packages/marscalc-snap)
+CALC_SNAP_ROOT ?= $(abspath third_party/marscalc-release-work.tmp/ubuntu24)
+CALC_SNAP_BASE ?= /snap/core24/current
+CALC_SNAP_EXPORTER := $(abspath $(BUILD_DIR)/tools/package_marscalc_source)
+CALC_SNAP_SRCS := tools/mars_calc/tools/package_marscalc_snap.c tools/mars_calc/tools/package_marscalc_snap_stage.c \
+    tools/mars_calc/tools/release_marscalc_process.c
+CALC_SNAP_TOOL := $(BUILD_DIR)/tools/package_marscalc_snap
+export CALC_SNAP_VERSION CALC_SNAP_DIR CALC_SNAP_ROOT CALC_SNAP_BASE CALC_SNAP_EXPORTER
+
+$(CALC_SNAP_TOOL): $(CALC_SNAP_SRCS) tools/mars_calc/internal/package_marscalc_snap_internal.h \
+    tools/mars_calc/internal/release_marscalc_internal.h \
+    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_SNAP_SRCS) src/file/file_hash.c \
+	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+
+.PHONY: snap-marscalc check-marscalc-snap
+snap-marscalc: $(CALC_SNAP_TOOL) $(BUILD_DIR)/tools/package_marscalc_source test_marscalc_release
+	"$(CALC_SNAP_TOOL)"
+
+check-marscalc-snap: $(CALC_SNAP_TOOL)
+	"$(CALC_SNAP_TOOL)" --check
+
 CALC_RELEASE_VERSION ?= $(SOURCE_VERSION)
 CALC_RELEASE_REVISION ?= 1
 CALC_RELEASE_DIR ?= $(abspath build/releases/marscalc-$(CALC_RELEASE_VERSION))
@@ -126,14 +154,16 @@ CALC_RELEASE_26_BUILD_ROOT ?=
 CALC_RELEASE_JOBS ?= 2
 CALC_RELEASE_EPOCH ?= $(if $(SOURCE_DATE_EPOCH),$(SOURCE_DATE_EPOCH),$(shell git log -1 --format=%ct 2>/dev/null || printf 0))
 CALC_RELEASE_EXPORTER := $(abspath $(BUILD_DIR)/tools/package_marscalc_source)
-CALC_RELEASE_SRCS := tools/release_marscalc.c tools/release_marscalc_process.c
+CALC_RELEASE_SRCS := tools/mars_calc/tools/release_marscalc.c tools/mars_calc/tools/release_marscalc_process.c
 CALC_RELEASE_TOOL := $(BUILD_DIR)/tools/release_marscalc
 export CALC_RELEASE_VERSION CALC_RELEASE_REVISION CALC_RELEASE_DIR CALC_RELEASE_WORK CALC_RELEASE_24_ROOT
 export CALC_RELEASE_26_ROOT CALC_RELEASE_26_BUILD_ROOT CALC_RELEASE_JOBS CALC_RELEASE_EPOCH CALC_RELEASE_EXPORTER
 
-$(CALC_RELEASE_TOOL): $(CALC_RELEASE_SRCS) tools/release_marscalc_internal.h src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+$(CALC_RELEASE_TOOL): $(CALC_RELEASE_SRCS) tools/mars_calc/internal/release_marscalc_internal.h \
+    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_RELEASE_SRCS) src/file/file_hash.c $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_RELEASE_SRCS) src/file/file_hash.c \
+	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
 
 .PHONY: release-marscalc check-marscalc-release
 release-marscalc: $(CALC_RELEASE_TOOL) $(BUILD_DIR)/tools/package_marscalc_source test_marscalc_release
@@ -142,7 +172,7 @@ release-marscalc: $(CALC_RELEASE_TOOL) $(BUILD_DIR)/tools/package_marscalc_sourc
 check-marscalc-release: $(CALC_RELEASE_TOOL)
 	"$(CALC_RELEASE_TOOL)" --check
 
-$(BUILD_DIR)/tools/test_release_marscalc: tools/test_release_marscalc.c $(MARSCALC_STATIC_LIB)
+$(BUILD_DIR)/tools/test_release_marscalc: tools/mars_calc/tests/packaging/test_release_marscalc.c $(MARSCALC_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
 
@@ -150,7 +180,8 @@ $(BUILD_DIR)/tools/test_release_marscalc: tools/test_release_marscalc.c $(MARSCA
 test_marscalc_release: $(BUILD_DIR)/tools/test_release_marscalc $(CALC_RELEASE_TOOL)
 	"$(BUILD_DIR)/tools/test_release_marscalc" "$(abspath $(CALC_RELEASE_TOOL))"
 
-$(BUILD_DIR)/tools/package_marscalc_source: tools/package_marscalc_source.c src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+$(BUILD_DIR)/tools/package_marscalc_source: tools/mars_calc/tools/package_marscalc_source.c \
+    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $< src/file/file_hash.c $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
 
@@ -297,7 +328,7 @@ $(CALC_GUI_DISPLAY_TEST): tools/mars_calc/tests/gui/test_calc_display.c $(CALC_C
 	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
 	    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_skin.o) \
 	    -Wl,--wrap=gtk_event_controller_get_current_event_state \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -o $@
+	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -ldl -o $@
 
 .PHONY: calculator-help-image
 calculator-help-image: $(CALC_HELP_CAPTURE)
@@ -360,8 +391,36 @@ test_calculator_gui: calculator $(CALC_GUI_INPUT_TEST) $(CALC_GUI_APPLICATION_TE
 	    XDG_RUNTIME_DIR="$$calc_gui_dir/runtime" XDG_CACHE_HOME="$$calc_gui_dir/cache" \
 	    XDG_CONFIG_HOME="$$calc_gui_dir/single-instance" \
 	    XDG_DATA_HOME="$$calc_gui_dir/share" PATH="$(abspath $(CALC_BUILD_DIR)):$$PATH" \
-	    dbus-run-session -- $(CALC_XVFB_RUN) -a -s '-screen 0 1024x1200x24 -nolisten tcp' \
+	    dbus-run-session --config-file tools/mars_calc/tests/gui/session-bus.conf -- \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 1024x1200x24 -nolisten tcp' \
 	    "$(CALC_GUI_INPUT_TEST)" "$(abspath $(CALC_GUI_APPLICATION_TEST))" --single-instance
+
+.PHONY: test_calculator_gui_private_storage
+test_calculator_gui_private_storage: calculator $(CALC_GUI_INPUT_TEST) $(CALC_GUI_APPLICATION_TEST)
+	@set -eu; calc_private_root=$$(mktemp -d); \
+	    trap 'chmod 700 "$$calc_private_root"; rm -rf "$$calc_private_root"' EXIT; \
+	    $(INSTALL) -d -m 700 "$$calc_private_root/private" "$$calc_private_root/share/applications"; \
+	    $(INSTALL) -m 644 $(CALC_DESKTOP) "$$calc_private_root/share/applications/"; \
+	    chmod 100 "$$calc_private_root"; \
+	    test ! -r "$$calc_private_root"; \
+	    $(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GDK_SCALE=1 GDK_DPI_SCALE=1 \
+	    GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \
+	    XDG_DATA_HOME="$$calc_private_root/share" PATH="$(abspath $(CALC_BUILD_DIR)):$$PATH" \
+	    MARS_CALCULATOR_CONFIG="$$calc_private_root/private/preferences.conf" \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 1024x1200x24 -nolisten tcp' \
+	    "$(CALC_GUI_INPUT_TEST)" "$(abspath $(CALC_GUI_APPLICATION_TEST))" --private-storage
+
+.PHONY: test_calculator_gui_help
+test_calculator_gui_help: $(CALC_GUI_HELP_TEST) $(CALC_ASSETS)/.ready
+	@$(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 1100x800x24 -nolisten tcp' \
+	    "$(CALC_GUI_HELP_TEST)" "$(abspath $(CALC_ASSETS))"
+
+.PHONY: test_calculator_gui_display
+test_calculator_gui_display: $(CALC_GUI_DISPLAY_TEST) $(CALC_ASSETS)/.ready
+	@$(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 1100x800x24 -nolisten tcp' \
+	    "$(CALC_GUI_DISPLAY_TEST)" "$(abspath $(CALC_ASSETS))"
 
 .PHONY: memtest_calculator_gui
 # Keep instrumentation separate from the installed release and retain only the latest reports.
@@ -420,9 +479,11 @@ memtest_calculator_gui:
 	      done; \
 	    done; exit $$rc
 
-$(CALC_GUIDE_CAPTURE): tools/mars_calc/tests/gui/capture_calc_guide.c $(MARSCALC_STATIC_LIB)
+$(CALC_GUIDE_CAPTURE): tools/mars_calc/tests/gui/capture_calc_guide.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
+    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_GTK_CFLAGS) $(shell pkg-config --cflags x11) $< \
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $(shell pkg-config --cflags x11) $< \
+	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
 	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) \
 	    $(shell pkg-config --libs x11) -ldl -o $@
 

@@ -20,7 +20,8 @@
 void calc_preferences_defaults(calc_preferences_t *preferences)
 {
     if (preferences)
-        *preferences = (calc_preferences_t){.mode = CALC_INFIX, .precision = 256,
+        *preferences = (calc_preferences_t){.mode = CALC_RPN, .precision = CALC_PREFERENCES_DEFAULT_PRECISION,
+                                           .skin = CALC_PREFERENCES_DEFAULT_SKIN,
                                            .width = CALC_WINDOW_DEFAULT_WIDTH, .height = CALC_WINDOW_DEFAULT_HEIGHT};
 }
 

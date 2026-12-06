@@ -5,9 +5,12 @@
  * Uses a disposable GTK window and controller, without reading or saving a user session. Exercises real,
  * complex, pending and diagnostic views at fixed compact height, inline and overflow imaginary units,
  * a single bottom scrollbar moving the answer and stack together, answer-only percentage/DMS views,
- * compact standalone/Infix output and display-wide Shift-wheel handling.
+ * compact standalone/Infix output, real pointer-wheel routing over stack columns and display-wide Shift-wheel handling.
  * Run sequentially in the GUI suite.
  */
+#include <X11/Xlib.h>
+#include <dlfcn.h>
+#include <gdk/x11/gdkx.h>
 #include <math.h>
 #include <string.h>
 #include <gtk/gtk.h>
@@ -147,6 +150,59 @@ static bool wheel_scroll(GtkWidget *root, GtkAdjustment *horizontal)
     ok = handled && gtk_adjustment_get_value(horizontal) == 0 && ok;
     wheel_modifiers = 0;
     g_object_unref(wheel);
+    return ok;
+}
+
+static bool pointer_wheel(GtkWidget *window, GtkWidget *target, double x, double y, unsigned button)
+{
+    void *library = dlopen("libXtst.so.6", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return false;
+    Bool (*motion)(Display *, int, int, int, unsigned long) = dlsym(library, "XTestFakeMotionEvent");
+    Bool (*press)(Display *, unsigned int, Bool, unsigned long) = dlsym(library, "XTestFakeButtonEvent");
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+    /* XTEST drives this isolated X11 fixture, including on GTK versions deprecating the X11 backend. */
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    Display *connection = gdk_x11_display_get_xdisplay(gtk_widget_get_display(window));
+    Window xid = gdk_x11_surface_get_xid(surface);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    graphene_point_t point = GRAPHENE_POINT_INIT(x, y), translated;
+    Window child;
+    int left = 0, top = 0;
+    bool ok = motion && press && gtk_widget_compute_point(target, window, &point, &translated) &&
+              XTranslateCoordinates(connection, xid, DefaultRootWindow(connection),
+                                    0, 0, &left, &top, &child);
+    if (ok) {
+        ok = motion(connection, DefaultScreen(connection), left + (int)translated.x, top + (int)translated.y, 0) &&
+             press(connection, button, true, 0) && press(connection, button, false, 0);
+        XSync(connection, false);
+        settle();
+    }
+    dlclose(library);
+    return ok;
+}
+
+static bool stack_pointer_scroll(GtkWidget *window, GtkWidget *pane, GtkWidget *answer, GtkAdjustment *horizontal)
+{
+    GtkAdjustment *vertical = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(pane));
+    double low = gtk_adjustment_get_lower(vertical);
+    double high = gtk_adjustment_get_upper(vertical) - gtk_adjustment_get_page_size(vertical);
+    double width = gtk_widget_get_width(pane), y = gtk_widget_get_height(pane) / 2.0;
+    double columns[] = {8, width / 2, width - 24};
+    bool ok = high > low;
+    for (unsigned i = 0; i < G_N_ELEMENTS(columns); ++i) {
+        gtk_adjustment_set_value(vertical, high);
+        ok = pointer_wheel(window, pane, columns[i], y, 4) && gtk_adjustment_get_value(vertical) < high && ok;
+        gtk_adjustment_set_value(vertical, low);
+        ok = pointer_wheel(window, pane, columns[i], y, 5) && gtk_adjustment_get_value(vertical) > low && ok;
+    }
+    gtk_adjustment_set_value(vertical, high);
+    gtk_adjustment_set_value(horizontal, 0);
+    wheel_modifiers = GDK_SHIFT_MASK;
+    ok = pointer_wheel(window, pane, width / 2, y, 5) && gtk_adjustment_get_value(horizontal) > 0 &&
+         gtk_adjustment_get_value(vertical) == high && ok;
+    wheel_modifiers = 0;
+    ok = pointer_wheel(window, answer, 30, gtk_widget_get_height(answer) / 2.0, 4) &&
+         gtk_adjustment_get_value(vertical) == high && ok;
     return ok;
 }
 
@@ -480,6 +536,9 @@ int main(int argc, char **argv)
     ok = check(gtk_adjustment_get_upper(vertical) > gtk_adjustment_get_page_size(vertical) &&
                gtk_adjustment_get_value(vertical) == 0 && gtk_widget_get_height(root) == height,
                "Horizontal browsing preserves the chosen older registers and fixed display height") && ok;
+    GtkWidget *pointer_stack = gtk_widget_get_ancestor(grid, GTK_TYPE_SCROLLED_WINDOW);
+    ok = check(stack_pointer_scroll(window, pointer_stack, editor, shared),
+               "Pointer wheel scrolls over register labels, values and units; Shift-wheel and Ans stay independent") && ok;
     ok = show_value(display, calculator,
         "0.123456789012345678901234567890123456789012345678901234567890123456789012345678+2i") && ok;
     grid = calc_display_stack_grid(display);

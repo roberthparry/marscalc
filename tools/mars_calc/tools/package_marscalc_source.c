@@ -173,12 +173,16 @@ int main(int argc, char **argv)
         "tools/mars_calc/assets",
         "tools/mars_calc/tools",
         "tools/mars_calc/tests/gui",
+        "tools/mars_calc/tests/packaging",
         "tools/mars_lab/assets/skins"
     };
     for (size_t i = 0; ok && i < sizeof(trees) / sizeof(trees[0]); ++i)
         ok = copy_tree(argv[1], trees[i]);
     static const char *const files[] = {
         "LICENSE",
+        "docs/images/marscalc/startup-saturn.png",
+        "docs/images/marscalc/scientific_stack_saturn.png",
+        "docs/images/marscalc/scientific_infix_earth.png",
         "include/array-t.h",
         "include/attributes-t.h",
         "include/computation-t.h",
@@ -207,14 +211,9 @@ int main(int argc, char **argv)
         "src/internal/qfloat_internal.h",
         "tools/common/mars_precision.c",
         "tools/common/mars_precision.h",
-        "tools/generate_calc_functions.c",
         "tools/generate_format_colours.c",
-        "tools/package_marscalc_source.c",
-        "tools/release_marscalc.c",
-        "tools/release_marscalc_process.c",
-        "tools/release_marscalc_internal.h",
-        "tools/test_release_marscalc.c",
         "tools/mars_calc/Makefile",
+        "tools/mars_calc/tests/gui/session-bus.conf",
         "tools/mars_lab/assets/css/theme.css",
         "tools/mars_lab/assets/css/skins.css",
         "packaging/marscalc/Makefile",
@@ -222,11 +221,16 @@ int main(int argc, char **argv)
         "packaging/marscalc/copyright",
         "packaging/marscalc/marscalc.1",
         "packaging/marscalc/standalone.mk",
-        "packaging/marscalc/README.source"
+        "packaging/marscalc/README.source",
+        "packaging/marscalc/README.github",
+        "packaging/marscalc/snap.yaml.in",
+        "packaging/marscalc/snap-fonts.conf",
+        "packaging/marscalc/snap_launcher.c"
     };
     for (size_t i = 0; ok && i < sizeof(files) / sizeof(files[0]); ++i)
         ok = copy_one(argv[1], files[i], files[i]);
     ok = ok && copy_one(argv[1], "packaging/marscalc/standalone.mk", "Makefile") &&
+         copy_one(argv[1], "packaging/marscalc/README.github", "README.md") &&
          copy_one(argv[1], "packaging/marscalc/README.source", "README.txt") &&
          copy_one(argv[1], "packaging/marscalc/copyright", "THIRD_PARTY_NOTICES.md") && write_identity(argv[1], argv[2]);
     for (size_t i = 0; i < copied_count; ++i)

@@ -14,6 +14,8 @@
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_help_topics_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
+#include "calc_help_formula_internal.h"
+#define MARS_CALC_INTERNAL_ACCESS
 #include "calc_help_sequence_internal.h"
 
 typedef struct {
@@ -28,6 +30,9 @@ typedef struct {
 
 typedef struct {
     const calc_tutorial_t *lesson;
+    const calc_practice_t *practice;
+    size_t practice_index;
+    bool degrees;
     GtkWidget *body, *formula;
 } calc_sequence_section_t;
 
@@ -38,7 +43,7 @@ typedef struct {
 
 typedef struct {
     GtkWidget *pinned;
-    const calc_tutorial_t *current;
+    const void *current;
     GWeakRef lessons;
     guint source;
 } calc_sequence_pin_t;
@@ -319,37 +324,7 @@ static GtkWidget *calc_sequence_view_new(const calc_tutorial_t *lesson, size_t i
 
 static GtkWidget *calc_sequence_algebra(const calc_tutorial_t *lesson)
 {
-    GtkWidget *panel = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(panel, "help-algebra");
-    GtkWidget *scroll = gtk_scrolled_window_new();
-    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_NEVER);
-    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(scroll), false);
-    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), true);
-    GtkWidget *equation = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
-    gtk_widget_set_halign(equation, GTK_ALIGN_CENTER);
-    if (lesson->numerator) {
-        GtkWidget *fraction = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
-        gtk_widget_set_valign(fraction, GTK_ALIGN_CENTER);
-        GtkWidget *numerator = calc_sequence_label(lesson->numerator, NULL);
-        GtkWidget *denominator = calc_sequence_label(lesson->denominator, NULL);
-        gtk_label_set_wrap(GTK_LABEL(numerator), false);
-        gtk_label_set_wrap(GTK_LABEL(denominator), false);
-        gtk_label_set_xalign(GTK_LABEL(numerator), 0.5);
-        gtk_label_set_xalign(GTK_LABEL(denominator), 0.5);
-        gtk_widget_set_margin_start(numerator, 6);
-        gtk_widget_set_margin_end(numerator, 6);
-        gtk_box_append(GTK_BOX(fraction), numerator);
-        gtk_box_append(GTK_BOX(fraction), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
-        gtk_box_append(GTK_BOX(fraction), denominator);
-        gtk_box_append(GTK_BOX(equation), fraction);
-    }
-    GtkWidget *suffix = calc_sequence_label(lesson->numerator ? lesson->suffix : lesson->algebra, NULL);
-    gtk_label_set_wrap(GTK_LABEL(suffix), false);
-    gtk_widget_set_valign(suffix, GTK_ALIGN_CENTER);
-    gtk_box_append(GTK_BOX(equation), suffix);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), equation);
-    gtk_box_append(GTK_BOX(panel), scroll);
-    return panel;
+    return calc_help_algebra_new(lesson->algebra, lesson->numerator, lesson->denominator, lesson->suffix);
 }
 
 static void calc_sequence_sections_free(gpointer data)
@@ -367,6 +342,26 @@ static void calc_sequence_pin_free(gpointer data)
     g_free(pin);
 }
 
+static calc_sequence_section_t *calc_sequence_section_at(calc_sequence_sections_t *sections, GtkWidget *content,
+                                                        double top, double *bottom)
+{
+    size_t low = 0, high = sections->count;
+    /* Registered formulas follow document order; locate the last one above the viewport without a widget scan. */
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        graphene_rect_t bounds;
+        if (!gtk_widget_compute_bounds(sections->items[middle].formula, content, &bounds)) return NULL;
+        if (bounds.origin.y < top) low = middle + 1;
+        else high = middle;
+    }
+    if (!low) return NULL;
+    calc_sequence_section_t *section = &sections->items[low - 1];
+    graphene_rect_t bounds;
+    if (!gtk_widget_compute_bounds(section->body, content, &bounds)) return NULL;
+    *bottom = bounds.origin.y + bounds.size.height;
+    return *bottom > top ? section : NULL;
+}
+
 static gboolean calc_sequence_pin_update(gpointer data)
 {
     GtkWidget *wrapper = data;
@@ -378,42 +373,35 @@ static gboolean calc_sequence_pin_update(gpointer data)
     GtkWidget *content = GTK_IS_VIEWPORT(viewport) ? gtk_viewport_get_child(GTK_VIEWPORT(viewport)) : viewport;
     GObject *lessons = g_weak_ref_get(&pin->lessons);
     calc_sequence_sections_t *sections = lessons ? g_object_get_data(lessons, "calc-sequence-sections") : NULL;
-    const calc_tutorial_t *active = NULL;
+    calc_sequence_section_t *active = NULL;
     double bottom = 0;
     double top = gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll)));
-    /* There are two ordered lesson sections; inspect their registered bounds, never scan the widget hierarchy. */
     if (content && sections && gtk_widget_get_parent(GTK_WIDGET(lessons)))
-        for (size_t i = 0; i < sections->count; ++i) {
-            calc_sequence_section_t *section = &sections->items[i];
-            graphene_rect_t formula_bounds, body_bounds;
-            if (!gtk_widget_compute_bounds(section->formula, content, &formula_bounds) ||
-                !gtk_widget_compute_bounds(section->body, content, &body_bounds)) continue;
-            double end = body_bounds.origin.y + body_bounds.size.height;
-            if (formula_bounds.origin.y < top && end > top) {
-                active = section->lesson;
-                bottom = end;
-            }
-        }
-    g_clear_object(&lessons);
+        active = calc_sequence_section_at(sections, content, top, &bottom);
     if (!active) {
+        g_clear_object(&lessons);
         gtk_widget_set_visible(pin->pinned, false);
         return G_SOURCE_REMOVE;
     }
-    if (active != pin->current) {
+    const void *identity = active->lesson ? (const void *)active->lesson : (const void *)active->practice;
+    if (identity != pin->current) {
         GtkWidget *old = gtk_widget_get_first_child(pin->pinned);
         if (old) gtk_box_remove(GTK_BOX(pin->pinned), old);
-        gtk_box_append(GTK_BOX(pin->pinned), calc_sequence_algebra(active));
-        gtk_widget_set_tooltip_text(pin->pinned, active->algebra);
-        pin->current = active;
+        GtkWidget *formula = active->lesson ? calc_sequence_algebra(active->lesson) :
+            calc_help_practice_algebra_new(active->practice_index, active->degrees);
+        gtk_box_append(GTK_BOX(pin->pinned), formula);
+        gtk_widget_set_tooltip_text(pin->pinned, active->lesson ? active->lesson->algebra : active->practice->algebra);
+        pin->current = identity;
         gtk_widget_set_size_request(pin->pinned, -1, -1);
     }
+    g_clear_object(&lessons);
     gtk_widget_set_visible(pin->pinned, true);
     int height = 0;
     /* An unmeasured overlay receives its minimum height. The horizontal scroller only propagates its natural
      * height, so reserve that complete height explicitly, including the fraction's denominator and padding. */
     gtk_widget_measure(pin->pinned, GTK_ORIENTATION_VERTICAL, gtk_widget_get_width(scroll), NULL, &height, NULL, NULL);
     gtk_widget_set_size_request(pin->pinned, -1, height);
-    /* Release the pin before it would cover the following lesson's heading. */
+    /* Release the pin before it would cover the next section's heading. */
     gtk_widget_set_visible(pin->pinned, bottom - top > height);
     return G_SOURCE_REMOVE;
 }
@@ -482,7 +470,45 @@ static void calc_sequence_answer_toggled(GtkToggleButton *button, gpointer data)
     gtk_revealer_set_reveal_child(GTK_REVEALER(data), show);
 }
 
-static GtkWidget *calc_sequence_practice_new(bool rpn, bool degrees)
+static GtkWidget *calc_sequence_practice_keys_new(size_t index, bool rpn, bool degrees)
+{
+    const calc_practice_t *practice = calc_practice_at(index, degrees);
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
+    gtk_widget_set_name(box, "marscalc-practice-keypad");
+    size_t count = calc_practice_group_count(index, rpn);
+    if (count > 1)
+        gtk_box_append(GTK_BOX(box), calc_sequence_label(
+            "Follow the numbered groups in order. Continue from the preceding group; only the first group clears "
+            "the calculator. Press only the keys shown, with no extra Enter between groups.", "caption"));
+    for (size_t i = 0; i < count; ++i) {
+        calc_practice_group_t group;
+        if (!calc_practice_group_at(index, rpn, degrees, i, &group)) break;
+        GtkWidget *stage = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_widget_set_name(stage, "marscalc-practice-key-group");
+        if (group.title) {
+            char *heading = g_strdup_printf("%zu. %s", i + 1, group.title);
+            gtk_box_append(GTK_BOX(stage), calc_sequence_label(heading, "settings-heading"));
+            g_free(heading);
+        }
+        GtkWidget *keys = gtk_flow_box_new();
+        gtk_widget_add_css_class(keys, "help-controls");
+        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(keys), GTK_SELECTION_NONE);
+        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(keys), false);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(keys), 32);
+        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(keys), 4);
+        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(keys), 4);
+        for (size_t j = group.first; j < group.first + group.count; ++j) {
+            const calc_practice_key_t *key = rpn ? calc_practice_key_at(practice, j) :
+                                                 calc_practice_infix_key_at(index, degrees, j);
+            gtk_flow_box_append(GTK_FLOW_BOX(keys), calc_help_key_new(key->caption, key->style));
+        }
+        gtk_box_append(GTK_BOX(stage), keys);
+        gtk_box_append(GTK_BOX(box), stage);
+    }
+    return box;
+}
+
+static GtkWidget *calc_sequence_practice_new(bool rpn, bool degrees, calc_sequence_sections_t *sections)
 {
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
     gtk_widget_set_name(box, "marscalc-sequence-practice");
@@ -510,7 +536,14 @@ static GtkWidget *calc_sequence_practice_new(bool rpn, bool degrees)
         gtk_widget_add_css_class(question, "help-lesson");
         g_object_set_data(G_OBJECT(question), "calc-sequence-practice", (gpointer)practice);
         gtk_box_append(GTK_BOX(question), calc_sequence_label(practice->title, "settings-heading"));
-        gtk_box_append(GTK_BOX(question), calc_sequence_label(practice->algebra, "help-signature"));
+        GtkWidget *formula = calc_help_practice_algebra_new(i, degrees);
+        if (formula)
+            sections->items[sections->count++] = (calc_sequence_section_t){
+                .practice = practice, .practice_index = i, .degrees = degrees, .body = question, .formula = formula
+            };
+        if (!formula) formula = calc_sequence_label(practice->algebra, "help-signature");
+        gtk_widget_set_name(formula, "marscalc-practice-formula");
+        gtk_box_append(GTK_BOX(question), formula);
         GtkWidget *button = gtk_toggle_button_new_with_label("Show answer");
         gtk_widget_set_name(button, "marscalc-rpn-show-answer");
         gtk_widget_set_halign(button, GTK_ALIGN_START);
@@ -524,21 +557,7 @@ static GtkWidget *calc_sequence_practice_new(bool rpn, bool degrees)
         g_free(text);
         gtk_box_append(GTK_BOX(answer), calc_sequence_label(rpn ? practice->working : practice->infix_working, NULL));
         gtk_box_append(GTK_BOX(answer), calc_sequence_label("Keypad sequence — click these buttons in order", "caption"));
-        GtkWidget *keys = gtk_flow_box_new();
-        gtk_widget_set_name(keys, "marscalc-practice-keypad");
-        gtk_widget_add_css_class(keys, "help-controls");
-        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(keys), GTK_SELECTION_NONE);
-        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(keys), false);
-        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(keys), 32);
-        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(keys), 4);
-        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(keys), 4);
-        size_t count = rpn ? practice->count : calc_practice_infix_key_count(i, degrees);
-        for (size_t j = 0; j < count; ++j) {
-            const calc_practice_key_t *key = rpn ? calc_practice_key_at(practice, j) :
-                                                 calc_practice_infix_key_at(i, degrees, j);
-            gtk_flow_box_append(GTK_FLOW_BOX(keys), calc_help_key_new(key->caption, key->style));
-        }
-        gtk_box_append(GTK_BOX(answer), keys);
+        gtk_box_append(GTK_BOX(answer), calc_sequence_practice_keys_new(i, rpn, degrees));
         gtk_box_append(GTK_BOX(answer), calc_sequence_label("Equivalent keyboard input", "caption"));
         gtk_box_append(GTK_BOX(answer), calc_sequence_label(practice->infix, "help-signature"));
         gtk_revealer_set_child(GTK_REVEALER(reveal), answer);
@@ -555,8 +574,7 @@ GtkWidget *calc_help_sequence_new(bool rpn, bool degrees)
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 22);
     gtk_widget_set_name(box, "marscalc-help-sequences");
     calc_sequence_sections_t *sections = g_new0(calc_sequence_sections_t, 1);
-    sections->count = calc_tutorial_count();
-    sections->items = g_new0(calc_sequence_section_t, sections->count);
+    sections->items = g_new0(calc_sequence_section_t, calc_tutorial_count() + calc_practice_count());
     g_object_set_data_full(G_OBJECT(box), "calc-sequence-sections", sections, calc_sequence_sections_free);
     gtk_box_append(GTK_BOX(box), calc_sequence_label(rpn ? walkthrough_intro : infix_intro, NULL));
     for (size_t i = 0; i < calc_tutorial_count(); ++i) {
@@ -568,7 +586,7 @@ GtkWidget *calc_help_sequence_new(bool rpn, bool degrees)
         gtk_box_append(GTK_BOX(part), calc_sequence_label(title, "settings-heading"));
         GtkWidget *formula = calc_sequence_algebra(lesson);
         gtk_box_append(GTK_BOX(part), formula);
-        sections->items[i] = (calc_sequence_section_t){lesson, part, formula};
+        sections->items[sections->count++] = (calc_sequence_section_t){.lesson = lesson, .body = part, .formula = formula};
         gtk_box_append(GTK_BOX(part), calc_sequence_label(rpn ? lesson->setup : infix_setup[degrees], NULL));
         gtk_box_append(GTK_BOX(part), calc_sequence_label(rpn ? "Equivalent Infix input" : "Infix input", "caption"));
         gtk_box_append(GTK_BOX(part), calc_sequence_label(lesson->infix, "help-signature"));
@@ -576,7 +594,7 @@ GtkWidget *calc_help_sequence_new(bool rpn, bool degrees)
         gtk_box_append(GTK_BOX(part), calc_sequence_view_new(lesson, i, rpn, degrees));
         gtk_box_append(GTK_BOX(box), part);
     }
-    gtk_box_append(GTK_BOX(box), calc_sequence_practice_new(rpn, degrees));
+    gtk_box_append(GTK_BOX(box), calc_sequence_practice_new(rpn, degrees, sections));
     return box;
 }
 

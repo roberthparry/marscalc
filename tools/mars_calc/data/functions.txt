@@ -123,7 +123,7 @@ is_prime|Integer and bit operations|1|1|1|calc_is_prime|is_prime(n)|0|Return 1 i
 isqrt|Integer and bit operations|1|1|1|num_isqrt|isqrt(x)|0|Integer square root.
 lambert_s|Lambert functions|6|6|6|num_lambert_S|lambert_s(a, q, z, weight, order, count)|0|Generalised Lambert sum with the stated weight, polylogarithm order and term count.
 lambert_w0|Lambert functions|1|1|1|num_lambert_W0|lambert_w0(x)|0|Principal Lambert W: solve w·eʷ=x.
-lambert_wm1|Lambert functions|1|1|1|num_lambert_Wm1|lambert_wm1(x)|0|Lower real Lambert W branch; real inputs lie between −1/e and 0.
+lambert_wm1|Lambert functions|1|1|1|num_lambert_Wm1|lambert_wm1(x)|0|Lambert W branch −1; real for −1/e ≤ x < 0, with complex continuation elsewhere.
 lambert_wn|Lambert functions|2|2|2|num_lambert_Wn|lambert_wn(branch, x)|0|Lambert W on the specified integer branch.
 lauricella_f|Hypergeometric|2|64|8|calc_lauricella|lauricella_f(a, c, b1, x1, b2, x2, ...)|0|Lauricella F with paired b and x parameters.
 lcm|Integer and bit operations|2|2|2|num_lcm|lcm(x, y)|0|Least common multiple of two integers.

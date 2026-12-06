@@ -2523,9 +2523,14 @@ static int number_mpfr_lambert_Wm1_mut(mpfr_t value)
     return number_mpfr_lambert_w_mut(value, true);
 }
 
-static int number_mpfr_productlog_mut(mpfr_t value)
+static int number_mpc_lambert_W0_mut(mpc_ptr out, mpc_srcptr z, mpc_rnd_t rounding)
 {
-    return number_mpfr_lambert_W0_mut(value);
+    return number_mpc_lambert_w(out, z, 0, rounding);
+}
+
+static int number_mpc_lambert_Wm1_mut(mpc_ptr out, mpc_srcptr z, mpc_rnd_t rounding)
+{
+    return number_mpc_lambert_w(out, z, -1, rounding);
 }
 
 typedef struct {
@@ -7112,26 +7117,31 @@ number_t num_erfcinv(const number_t number)
     return number_error_math(number, number_double_erfcinv, qf_erfcinv, number_mpfr_erfcinv_mut, number_mpc_erfcinv);
 }
 
+/* Evaluate the principal Lambert branch using the participating real or complex backend. */
 number_t num_lambert_W0(const number_t number)
 {
     if (num_eq(number, NUM_NEG_INV_E))
         return number_with_display(number_const_return_like(&number, NUMBER_CONST_NEG_ONE), NUM_DISPLAY_FLOATING);
     if (number_lambert_W0_requires_complex(&number))
-        return number_apply_qcomplex_unary(number, qc_productlog);
+        return number_apply_unary_mpc_complex(&number, &(number_unary_math_ops_t){
+            .qcomplex = qc_productlog, .mpc_complex = number_mpc_lambert_W0_mut});
     return number_apply_nonreal_complex_unary_or_dispatch(number, NULL, qf_lambert_W0, qc_productlog,
-                                                          number_mpfr_lambert_W0_mut, NULL);
+                                                          number_mpfr_lambert_W0_mut, number_mpc_lambert_W0_mut);
 }
 
+/* Preserve arbitrary precision on the lower real branch and its complex continuation. */
 number_t num_lambert_Wm1(const number_t number)
 {
     if (num_eq(number, NUM_NEG_INV_E))
         return number_with_display(number_const_return_like(&number, NUMBER_CONST_NEG_ONE), NUM_DISPLAY_FLOATING);
     if (number_lambert_Wm1_requires_complex(&number))
-        return number_apply_qcomplex_unary(number, qc_lambert_Wm1);
+        return number_apply_unary_mpc_complex(&number, &(number_unary_math_ops_t){
+            .qcomplex = qc_lambert_Wm1, .mpc_complex = number_mpc_lambert_Wm1_mut});
     return number_apply_nonreal_complex_unary_or_dispatch(number, NULL, qf_lambert_Wm1, qc_lambert_Wm1,
-                                                          number_mpfr_lambert_Wm1_mut, NULL);
+                                                          number_mpfr_lambert_Wm1_mut, number_mpc_lambert_Wm1_mut);
 }
 
+/* Evaluate a selected integer Lambert branch without converting multiprecision inputs to qcomplex. */
 number_t num_lambert_Wn(const number_t branch, const number_t number)
 {
     int branch_int;
@@ -7143,7 +7153,22 @@ number_t num_lambert_Wn(const number_t branch, const number_t number)
     if (branch_int == -1)
         return num_lambert_Wm1(number);
 
-    return num_create_from_qcomplex(qc_lambert_Wn(branch_int, number_value_to_qcomplex(&number)));
+    number_t *promoted = number_coerce(&number, NUMBER_COMPLEX);
+    if (!promoted) return number_invalid();
+    size_t bits = num_get_prec_bits(*promoted);
+    if (!bits) bits = num_get_default_prec_bits();
+    mpc_t input, output;
+    mpc_init2(input, (mpfr_prec_t)bits);
+    mpc_init2(output, (mpfr_prec_t)bits);
+    number_t result = number_invalid();
+    if (number_complex_get_mpc(input, number_impl_const(promoted)->value.cx, bits) == 0) {
+        number_mpc_lambert_w(output, input, branch_int, MPC_RNDNN);
+        result = number_take_mpc_complex_result(output, bits);
+    }
+    mpc_clear(output);
+    mpc_clear(input);
+    number_box_free(promoted);
+    return result;
 }
 
 /* Retain the exact reciprocal-binomial value for positive integer arguments. */
@@ -7430,14 +7455,10 @@ number_t num_normal_logpdfinv(number_t y)
                                      number_mpfr_normal_logpdfinv_mut, number_mpc_normal_logpdfinv_mut);
 }
 
+/* Share the principal Lambert implementation and its precision and domain policy. */
 number_t num_productlog(const number_t number)
 {
-    if (num_eq(number, NUM_NEG_INV_E))
-        return number_with_display(number_const_return_like(&number, NUMBER_CONST_NEG_ONE), NUM_DISPLAY_FLOATING);
-    if (number_lambert_W0_requires_complex(&number))
-        return number_apply_qcomplex_unary(number, qc_productlog);
-    return number_apply_nonreal_complex_unary_or_dispatch(number, NULL, qf_productlog, qc_productlog,
-                                                          number_mpfr_productlog_mut, NULL);
+    return num_lambert_W0(number);
 }
 
 /* Evaluate the lower incomplete gamma with native guarded real or complex arithmetic. */

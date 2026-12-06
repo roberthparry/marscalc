@@ -33,7 +33,46 @@ static bool storage_sync_directory(file_t *directory)
     return ok;
 }
 
-static bool storage_sync_parents(const string_t *parent)
+static size_t storage_existing_parent(const string_t *parent)
+{
+    const char *bytes = string_c_str(parent);
+    size_t length = string_byte_length(parent);
+    for (;;) {
+        string_t *path = storage_prefix(bytes, length);
+        file_t *directory = path ? file_new(path) : NULL;
+        file_info_t *info = directory ? file_get_info(directory) : NULL;
+        bool found = info && file_info_type(info) == FILE_TYPE_DIRECTORY;
+        bool missing = directory && !info && file_last_error(directory) == ENOENT;
+        file_info_free(info);
+        file_free(directory);
+        string_free(path);
+        if (found)
+            return length;
+        if (!missing || length <= 1)
+            return 0;
+        while (length > 1 && bytes[--length] != '/') {}
+    }
+}
+
+static bool storage_create_parents(const string_t *parent, size_t existing)
+{
+    const char *bytes = string_c_str(parent);
+    size_t length = string_byte_length(parent);
+    for (size_t i = existing + 1; i <= length; ++i) {
+        if (i < length && bytes[i] != '/')
+            continue;
+        string_t *path = storage_prefix(bytes, i);
+        file_t *directory = path ? file_new(path) : NULL;
+        bool ok = directory && file_create_directory(directory, 0700, false);
+        file_free(directory);
+        string_free(path);
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+static bool storage_sync_parents(const string_t *parent, size_t existing)
 {
     size_t length = string_byte_length(parent);
     const char *bytes = string_c_str(parent);
@@ -44,7 +83,8 @@ static bool storage_sync_parents(const string_t *parent)
         ok = directory && storage_sync_directory(directory);
         file_free(directory);
         string_free(path);
-        if (length <= 1)
+        /* Sync new directory entries and their existing anchor, without opening unrelated ancestors. */
+        if (length <= existing)
             break;
         while (length > 1 && bytes[--length] != '/') {}
         if (!length)
@@ -105,7 +145,8 @@ bool calc_storage_write(const string_t *path, const string_t *text)
     size_t length = (size_t)(separator - bytes);
     string_t *parent = length ? storage_prefix(bytes, length) : string_new_with("/");
     file_t *directory = parent ? file_new(parent) : NULL;
-    bool ok = directory && file_create_directory(directory, 0700, true) && storage_sync_parents(parent);
+    size_t existing = parent ? storage_existing_parent(parent) : 0;
+    bool ok = directory && existing && storage_create_parents(parent, existing) && storage_sync_parents(parent, existing);
     file_t *stage = ok ? file_create_temp_directory(parent) : NULL;
     string_t *temporary = stage ? fmt_string("{directory}/record", FMT(directory, file_path(stage))) : NULL;
     file_t *output = temporary ? file_new(temporary) : NULL, *destination = file_new(path);

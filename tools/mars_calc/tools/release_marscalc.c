@@ -361,7 +361,9 @@ static bool installed(const char *distribution, const char *version, const char 
     ok = ok && source_notice && installed_notice && !strcmp(source_notice, installed_notice);
     static const struct { const char *input; const char *output; } evaluations[] = {
         {"2+3*4", "14"}, {"sin(pi)", "0.0"}, {"cos(0)", "1.0"}, {"(2+3i)^2", "-5 + 12i"},
-        {"gamma(5)", "24.0"}, {"5!", "120"}, {"zetainv(zeta(2))", "2.0"}
+        {"gamma(5)", "24.0"}, {"5!", "120"}, {"zetainv(zeta(2))", "2.0"},
+        {"xexp(lambert_wm1(5.0))", "5.0"}, {"xexp(lambert_w0(-2))", "-2.0"},
+        {"xexp(lambert_wn(2,5.0))", "5.0"}
     };
     for (size_t i = 0; ok && i < sizeof evaluations / sizeof *evaluations; ++i) {
         const char *log = retain(fmt_string("{prefix}-evaluation-{i}.log", FMT(prefix), FMT(i)));
@@ -403,7 +405,8 @@ static bool documents(const release_state_t *state)
         "Choose the amd64 package matching Ubuntu 24.04 LTS or Ubuntu 26.04 LTS:\n"
         "  {package24}\n  {package26}\n\n"
         "Check the downloaded files with: sha256sum --ignore-missing -c SHA256SUMS\n"
-        "Install the matching package with: sudo apt install ./<package-filename>.deb\n"
+        "Install the matching package with: sudo apt install --reinstall ./<package-filename>.deb\n"
+        "The --reinstall option also replaces an earlier build carrying the same package version.\n"
         "Run marscalc or open Mars Desktop Calculator from Applications. Help works offline.\n"
         "Remove the package with: sudo apt remove marscalc\n"
         "Your preferences and saved calculation remain in your account.\n\n"
@@ -418,6 +421,13 @@ static bool documents(const release_state_t *state)
         "multiprecision real/complex arithmetic and fourteen shared skins. Exact values,\n"
         "fractions, percentage and DMS views, symbolic constants, saved sessions,\n"
         "precision replay, Undo/Redo and interactive offline Help are included.\n\n"
+        "This refreshed build fixes complex Lambert W precision: W0, W-1 and numbered\n"
+        "branches retain the selected arbitrary precision. At 105 digits, the sequence\n"
+        "5 -> W-1 -> x*exp(x) now displays 5.0. Fresh installations open with the Saturn\n"
+        "skin, RPN, the stack visible and 97 digits of precision.\n\n"
+        "Mouse-wheel scrolling now works throughout the stack on Ubuntu 24.04 and in\n"
+        "the Snap, including over register labels and numbers. Shift-wheel continues\n"
+        "to scroll horizontally; scrolling over Ans does not move the stack.\n\n"
         "GNU GMP supplies exact integers and rational fractions; GNU MPFR supplies\n"
         "multiprecision real arithmetic and GNU MPC supplies complex arithmetic.\n"
         "MPZ and MPQ are GMP interfaces. About credits the desktop/supporting libraries\n"
@@ -437,10 +447,13 @@ static bool documents(const release_state_t *state)
         "Completed sequential checks:\n"
         "* Source/resource SHA-256 manifest verification.\n"
         "* Full native GUI suite on Ubuntu 24.04, followed by current-interface captures.\n"
+        "* Real mouse-wheel events over stack labels, numbers and the right-hand gutter,\n"
+        "  with independent Ans and Shift-wheel scrolling.\n"
         "* Both packages installed with dpkg in prepared, disposable Ubuntu userspaces.\n"
         "* Clean dpkg audits; both executables contain the matching source identity.\n"
         "* Installed copyright notices match the exported source notice.\n"
-        "* Arithmetic, exact trigonometry, complex power, gamma/factorial and inverse-zeta checks.\n"
+        "* Arithmetic, exact trigonometry, complex power, gamma/factorial, inverse-zeta\n"
+        "  and complex Lambert W round-trip checks in both installed packages.\n"
         "* Both installed production executables pass the fourteen-skin GUI smoke workflow.\n"
         "* No missing runtime library or dependency on full libmars, SQLCipher or curl.\n"
         "* Lintian audits of both installers and verification of final attachment checksums.\n\n"

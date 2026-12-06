@@ -1136,6 +1136,21 @@ static bool calc_smoke_restore_decimal(calc_window_t *window, GtkWidget *toggle,
     return valid;
 }
 
+static bool calc_smoke_select_function(calc_window_t *window, const char *name, unsigned arguments)
+{
+    unsigned rank = calc_keypad_shortcut_rank(name);
+    if (rank && (rank <= 12 || rank > 16)) {
+        /* Four named constants separate the first twelve function ranks from the remaining functions. */
+        unsigned index = rank <= 12 ? rank - 1 : rank - 5;
+        GtkWidget *button = calc_shortcuts_button(GTK_GRID(window->keypad), index);
+        if (button && gtk_widget_get_mapped(button)) {
+            g_signal_emit_by_name(button, "clicked");
+            return true;
+        }
+    }
+    return calc_chooser_select(window->functions, name, arguments);
+}
+
 static void calc_smoke_next(calc_window_t *window, bool completed)
 {
     enum {
@@ -1291,8 +1306,8 @@ static void calc_smoke_next(calc_window_t *window, bool completed)
                 calc_insert(window, "1");
                 g_signal_emit_by_name(window->enter, "clicked");
             } else {
-                window->failed = !calc_chooser_select(window->functions, steps[previous].function,
-                                                       steps[previous].arguments) || window->failed;
+                window->failed = !calc_smoke_select_function(window, steps[previous].function,
+                                                              steps[previous].arguments) || window->failed;
                 if (action == -14) {
                     window->failed = strcmp(calc_display_input(window->display), "binomial(") || window->busy ||
                                      window->failed;
@@ -1427,7 +1442,7 @@ static void calc_smoke_next(calc_window_t *window, bool completed)
                      window->failed;
     if (steps[next].function && steps[next].key > -10 && steps[next].mode == CALC_INFIX) {
         calc_display_set_input(window->display, "");
-        window->failed = !calc_chooser_select(window->functions, steps[next].function, steps[next].arguments) ||
+        window->failed = !calc_smoke_select_function(window, steps[next].function, steps[next].arguments) ||
                          window->failed;
         calc_insert(window, steps[next].input);
         calc_insert(window, ")");
@@ -1486,7 +1501,7 @@ static void calc_smoke_next(calc_window_t *window, bool completed)
                  (steps[next].key <= -10 && steps[next].key >= -14))
             g_signal_emit_by_name(window->dms, "clicked");
         else if (steps[next].function)
-            window->failed = !calc_chooser_select(window->functions, steps[next].function, steps[next].arguments) ||
+            window->failed = !calc_smoke_select_function(window, steps[next].function, steps[next].arguments) ||
                              window->failed;
         else if (steps[next].key >= 0)
             g_signal_emit_by_name(window->inverse_keys[steps[next].key], "clicked");
@@ -3019,7 +3034,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
     window->preferences_enabled = persistent;
     window->preferences_failed = !preferences_ok;
     if (preferences.skin >= calc_skins_count(skins))
-        preferences.skin = 0;
+        preferences.skin = CALC_PREFERENCES_DEFAULT_SKIN < calc_skins_count(skins) ? CALC_PREFERENCES_DEFAULT_SKIN : 0;
     window->preferences = preferences;
     calc_set_mode(calculator, preferences.mode);
     calc_set_precision(calculator, preferences.precision);
@@ -3295,6 +3310,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
     window->failed = !calc_window_apply_skin(window, preferences.skin) || window->failed;
     calc_window_show_answer(window);
     calc_window_refresh(window);
+    bool initial_stack = session_found ? session_view.stack : preferences.mode == CALC_RPN;
     if (session_found) {
         window->drafts[0] = session_view.drafts[0];
         window->drafts[1] = session_view.drafts[1];
@@ -3305,9 +3321,8 @@ static void calc_activate(GtkApplication *application, gpointer data)
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(window->inverse), session_view.inverse);
         gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(window->hyperbolic), session_view.hyperbolic);
         session_ok = calc_display_restore_session(window->display, window->calculator, &session_view) && session_ok;
-        if (session_view.stack)
-            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(window->stack_toggle), true);
     }
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(window->stack_toggle), initial_stack);
     calc_session_view_clear(&session_view);
     if (!session_ok)
         calc_window_message(window, "The saved calculation could not be restored");
@@ -3330,7 +3345,8 @@ static void calc_activate(GtkApplication *application, gpointer data)
             gtk_window_close(GTK_WINDOW(window->window));
             return;
         }
-        window->failed = calc_mode(calculator) != preferences.mode || calc_precision(calculator) != preferences.precision ||
+        window->failed = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(window->stack_toggle)) != initial_stack ||
+                         calc_mode(calculator) != preferences.mode || calc_precision(calculator) != preferences.precision ||
                          calc_angle_mode(calculator) != preferences.angles ||
                          gtk_drop_down_get_selected(GTK_DROP_DOWN(window->angles)) != (unsigned)preferences.angles ||
                          gtk_drop_down_get_selected(GTK_DROP_DOWN(window->mode)) != (unsigned)preferences.mode ||
@@ -3344,6 +3360,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
                 preferences.mode == CALC_RPN ? "rpn" : "infix", preferences.precision, preferences.skin,
                 preferences.angles == CALC_DEGREES ? "degrees" : "radians");
         /* Numerical smoke references use 256 bits; startup restoration is checked first. */
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(window->stack_toggle), false);
         calc_set_precision(calculator, 256);
         window->updating = true;
         calc_set_angle_mode(calculator, CALC_RADIANS);

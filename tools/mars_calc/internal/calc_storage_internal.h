@@ -29,7 +29,8 @@ bool calc_storage_read(const string_t *path, size_t limit, string_t **text);
  * @return True after syncing the private file, publishing it by rename and syncing its containing directory.
  * False on invalid input, allocation or I/O failure. Failures before rename preserve the previous destination;
  * a final directory-sync failure leaves a complete replacement whose crash durability is uncertain. Parent
- * directories may be created and are synced before publication. Staging resources are cleaned on normal return.
+ * directories may be created and are synced before publication, through their first pre-existing directory.
+ * Existing ancestors above that anchor are neither opened nor synced. Staging resources are cleaned on normal return.
  */
 bool calc_storage_write(const string_t *path, const string_t *text);
 

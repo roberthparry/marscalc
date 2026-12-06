@@ -1,8 +1,9 @@
 /**
  * @file release_marscalc_internal.h
- * @brief Private process boundary for the native calculator release coordinator.
+ * @brief Controlled process interface for the calculator's native distribution tools.
  *
- * Shared only by the release coordinator and its process implementation. Commands are passed as argument
+ * Shared by the release and Snap coordinators and their process implementation under tools/mars_calc/tools/.
+ * This declaration-only application interface exposes no process storage. Commands are passed as argument
  * vectors without a shell. POSIX descriptors are used solely for process-output redirection and advisory
  * locks; ordinary release content is read and written through the public file and string modules.
  */

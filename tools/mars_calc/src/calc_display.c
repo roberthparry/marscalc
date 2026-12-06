@@ -11,7 +11,8 @@
  * An italic i follows the imaginary component, with a fixed right
  * marker only when that inline unit is clipped. One bottom scrollbar moves stack and answer values together.
  * The standalone answer uses the same compact component rendering without register headers. Both layouts
- * keep their height fixed across entry, results and diagnostics.
+ * keep their height fixed across entry, results and diagnostics. The stack captures vertical wheel events
+ * before its nested horizontal scroller, including with the older GTK runtime supported by Ubuntu 24.04.
  */
 #include <string.h>
 
@@ -35,7 +36,7 @@ typedef enum { CALC_DISPLAY_RESULT, CALC_DISPLAY_INPUT, CALC_DISPLAY_ERROR } cal
 struct _calc_display_t {
     GtkWidget *root, *scroll, *view, *stack_scroll, *stack_rows, *panes, *entry_header, *horizontal;
     GtkWidget *horizontal_strip, *entry_unit, *answer_separator;
-    GtkEventController *wheel;
+    GtkEventController *wheel, *stack_wheel;
     GtkSizeGroup *header_width, *unit_width;
     calc_display_scroll_t *scrolling;
     GtkTextTag *imaginary_tag;
@@ -78,18 +79,34 @@ static void calc_display_horizontal(GtkAdjustment *adjustment, gpointer data)
     calc_display_schedule_scroll(display, false);
 }
 
+static void calc_display_scroll_adjustment(GtkEventControllerScroll *controller, GtkAdjustment *adjustment, double delta)
+{
+    if (gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_WHEEL)
+        delta *= 3 * gtk_adjustment_get_step_increment(adjustment);
+    double low = gtk_adjustment_get_lower(adjustment);
+    double high = MAX(low, gtk_adjustment_get_upper(adjustment) - gtk_adjustment_get_page_size(adjustment));
+    gtk_adjustment_set_value(adjustment, CLAMP(gtk_adjustment_get_value(adjustment) + delta, low, high));
+}
+
 static gboolean calc_display_wheel(GtkEventControllerScroll *controller, double dx, double dy, gpointer data)
 {
     GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
     if (!(state & GDK_SHIFT_MASK)) return false;
     calc_display_t *display = data;
     GtkAdjustment *horizontal = gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal));
-    double delta = dx ? dx : dy;
-    if (gtk_event_controller_scroll_get_unit(controller) == GDK_SCROLL_UNIT_WHEEL)
-        delta *= 3 * gtk_adjustment_get_step_increment(horizontal);
-    double low = gtk_adjustment_get_lower(horizontal);
-    double high = MAX(low, gtk_adjustment_get_upper(horizontal) - gtk_adjustment_get_page_size(horizontal));
-    gtk_adjustment_set_value(horizontal, CLAMP(gtk_adjustment_get_value(horizontal) + delta, low, high));
+    calc_display_scroll_adjustment(controller, horizontal, dx ? dx : dy);
+    return true;
+}
+
+static gboolean calc_display_stack_wheel(GtkEventControllerScroll *controller, double dx, double dy, gpointer data)
+{
+    (void)dx;
+    GdkModifierType state = gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(controller));
+    if (!dy || (state & GDK_SHIFT_MASK)) return false;
+    calc_display_t *display = data;
+    GtkAdjustment *vertical = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(display->stack_scroll));
+    if (gtk_adjustment_get_upper(vertical) <= gtk_adjustment_get_page_size(vertical)) return false;
+    calc_display_scroll_adjustment(controller, vertical, dy);
     return true;
 }
 
@@ -491,6 +508,10 @@ calc_display_t *calc_display_new(void)
     gtk_event_controller_set_propagation_phase(display->wheel, GTK_PHASE_CAPTURE);
     g_signal_connect(display->wheel, "scroll", G_CALLBACK(calc_display_wheel), display);
     gtk_widget_add_controller(display->root, g_object_ref(display->wheel));
+    display->stack_wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
+    gtk_event_controller_set_propagation_phase(display->stack_wheel, GTK_PHASE_CAPTURE);
+    g_signal_connect(display->stack_wheel, "scroll", G_CALLBACK(calc_display_stack_wheel), display);
+    gtk_widget_add_controller(display->stack_scroll, g_object_ref(display->stack_wheel));
     calc_display_show_result(display, NULL);
     return display;
 }
@@ -503,6 +524,8 @@ void calc_display_free(calc_display_t *display)
     g_signal_handlers_disconnect_by_data(display->buffer, display);
     g_signal_handlers_disconnect_by_data(display->wheel, display);
     g_object_unref(display->wheel);
+    g_signal_handlers_disconnect_by_data(display->stack_wheel, display);
+    g_object_unref(display->stack_wheel);
     g_signal_handlers_disconnect_by_data(gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal)), display);
     g_signal_handlers_disconnect_by_data(
         gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(display->stack_scroll)), display);

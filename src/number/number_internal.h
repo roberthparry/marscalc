@@ -26,6 +26,18 @@
 #include "internal/number_internal.h"
 
 /**
+ * @brief Evaluate an integer Lambert W branch using guarded MPC refinement.
+ * @param[out] out Initialised caller-owned destination; supplies the requested result precision and may alias z.
+ * @param z Borrowed finite argument. Zero is accepted only on branch zero.
+ * @param branch Integer branch index, with zero principal and minus one the lower continuation.
+ * @param rounding Final MPC rounding mode; intermediate calculations use nearest rounding and guard bits.
+ * @return Zero after correction and residual checks pass; minus one for a non-finite input, unsupported zero,
+ * exhausted iteration limit or computation cancellation. Failure sets out to NaN. All scratch storage is
+ * released before return; calls are independent and honour the thread's active computation budget.
+ */
+int number_mpc_lambert_w(mpc_ptr out, mpc_srcptr z, int branch, mpc_rnd_t rounding);
+
+/**
  * @brief Evaluate a validated Lambert sum of non-positive polylogarithm order with reusable MPFR/MPC storage.
  * @param a Borrowed finite amplitude.
  * @param q Borrowed finite, non-zero base; an infinite section requires modulus below one.
