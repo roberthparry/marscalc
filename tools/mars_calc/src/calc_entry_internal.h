@@ -58,6 +58,7 @@ bool calc_entry_import(GtkTextBuffer *buffer, const string_t *annotations);
  * @param buffer Borrowed text buffer. @param end Iterator after GTK's inserted text.
  * @param text Inserted UTF-8 bytes. @param length Inserted byte count. @param data Unused callback context.
  * @return Nothing. Connect after insert-text; editing inside a constant invalidates its complete original digits.
+ * Only constant-identity tags are removed from inserted characters; independent typography tags remain intact.
  */
 void calc_entry_inserted(GtkTextBuffer *buffer, GtkTextIter *end, char *text, int length, gpointer data);
 

@@ -40,7 +40,7 @@ enum { CALC_INPUT_LIMIT = 262144 };
 /** @brief Temporary answer presentation; stored values and preferences are independent of this choice. */
 typedef enum {
     CALC_DECIMAL, /**< Ordinary decimal output, preserving exact values internally. */
-    CALC_FRACTION, /**< Native exact fractions or convincing bounded approximations; stored numbers are unchanged. */
+    CALC_FRACTION, /**< Proper fractions or mixed numbers, including convincing approximations; stored values are unchanged. */
     CALC_PERCENT, /**< A real proportion displayed multiplied by 100 with a percent sign. */
     CALC_DMS, /**< Degrees, minutes and seconds, interpreting the selected angular unit. */
     CALC_PRESENTATION_COUNT /**< Number of valid presentation choices; not itself a presentation. */
@@ -207,8 +207,10 @@ string_t *calc_result_text(const calc_t *calculator);
  * @brief Render the current answer as decimal, fraction, percentage or DMS without changing its value or undo history.
  * @param calculator Borrowed state, exclusively accessed while formatting. @param presentation Requested display choice.
  * @return Owned UTF-8 text released with string_free(), or NULL for invalid input, an unavailable result or failure.
- * Percent and DMS require finite real values. Fraction display recognises convincing rational approximations;
- * denominator digit counts cannot exceed two-thirds of the selected precision, and large powers of ten are rejected.
+ * Percent and DMS require finite real values. Fraction display uses mixed numbers for improper rational components,
+ * for example 5/3 becomes 1⅔; exact values are never rounded or restricted by the approximation size limit.
+ * For inferred fractions, denominator digit counts cannot exceed two-thirds of the selected precision,
+ * and large powers of ten are rejected.
  * Repeating groups must continue through the selected precision. Unsuitable components retain decimal output.
  * @note Percentages scale only the displayed text. Decimal restores the original value, unit and stored precision.
  */

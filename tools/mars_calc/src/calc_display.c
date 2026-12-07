@@ -25,6 +25,8 @@
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_entry_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
+#include "calc_fraction_entry_internal.h"
+#define MARS_CALC_INTERNAL_ACCESS
 #include "calc_stack_grid_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_display_scroll_internal.h"
@@ -333,7 +335,7 @@ static void calc_display_render_answer(calc_display_t *display)
     guint serial = pango_context_get_serial(gtk_widget_get_pango_context(display->view));
     if (structured && (!display->grid_rendered || width != display->answer_layout_width ||
                        serial != display->answer_layout_serial)) {
-        PangoLayout *layout = gtk_widget_create_pango_layout(display->view, string_c_str(display->grid_answer));
+        PangoLayout *layout = calc_text_view_layout(display->view, string_c_str(display->grid_answer));
         char *text = calc_stack_value_text(layout, string_c_str(display->grid_answer), width);
         g_object_unref(layout);
         display->answer_split = text && strchr(text, '\n');
@@ -414,7 +416,15 @@ static void calc_display_inserted(GtkTextBuffer *buffer, GtkTextIter *location, 
     if ((size_t)length > CALC_INPUT_LIMIT || bytes > CALC_INPUT_LIMIT - (size_t)length) {
         g_signal_stop_emission_by_name(buffer, "insert-text");
         gtk_widget_error_bell(display->view);
-    }
+    } else if (calc_fraction_entry_insert(buffer, location, text, length))
+        g_signal_stop_emission_by_name(buffer, "insert-text");
+}
+
+static void calc_display_backspace(GtkTextView *view, gpointer data)
+{
+    calc_display_t *display = data;
+    if (!display->updating && display->mode == CALC_DISPLAY_INPUT && calc_fraction_entry_backspace(view))
+        g_signal_stop_emission_by_name(view, "backspace");
 }
 
 static void calc_display_deleted(GtkTextBuffer *buffer, GtkTextIter *start, GtkTextIter *end, gpointer data)
@@ -504,6 +514,7 @@ calc_display_t *calc_display_new(void)
     g_signal_connect(display->buffer, "insert-text", G_CALLBACK(calc_display_inserted), display);
     g_signal_connect(display->buffer, "delete-range", G_CALLBACK(calc_display_deleted), display);
     g_signal_connect_after(display->buffer, "insert-text", G_CALLBACK(calc_entry_inserted), display);
+    g_signal_connect(display->view, "backspace", G_CALLBACK(calc_display_backspace), display);
     display->wheel = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_BOTH_AXES);
     gtk_event_controller_set_propagation_phase(display->wheel, GTK_PHASE_CAPTURE);
     g_signal_connect(display->wheel, "scroll", G_CALLBACK(calc_display_wheel), display);
@@ -522,6 +533,7 @@ void calc_display_free(calc_display_t *display)
     if (!display)
         return;
     g_signal_handlers_disconnect_by_data(display->buffer, display);
+    g_signal_handlers_disconnect_by_data(display->view, display);
     g_signal_handlers_disconnect_by_data(display->wheel, display);
     g_object_unref(display->wheel);
     g_signal_handlers_disconnect_by_data(display->stack_wheel, display);

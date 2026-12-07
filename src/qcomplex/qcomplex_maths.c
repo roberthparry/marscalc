@@ -24,7 +24,6 @@
 #include "qcomplex_internal.h"
 
 enum {
-    QC_GAMMAINV_NEWTON_MAX_STEPS = 20,
     QC_LAMBERT_WM1_HALLEY_MAX_STEPS = 60,
     QC_PRODUCTLOG_HALLEY_MAX_STEPS = 40,
     QC_GAMMAINC_SERIES_MAX_TERMS = 10000,
@@ -43,38 +42,14 @@ static qfloat_t qc_abs2_local(qcomplex_t z)
 }
 
 
-/* Lanczos coefficients (g=7, N=9) */
-static qcomplex_t lanczos_sum(qcomplex_t z_minus_one)
-{
-    qcomplex_t sum = qc_make(QFI_LANCZOS_C[0], QF_ZERO);
-    for (size_t i = 1; i < QFI_LANCZOS_COEFF_COUNT; ++i)
-        sum = qc_add(sum, qc_div(qc_make(QFI_LANCZOS_C[i], QF_ZERO),
-                                 qc_add(z_minus_one, qc_make(qf_from_double((double)i), QF_ZERO))));
-    return sum;
-}
-
-/* ------------------------------------------------------------ */
-
-/* Complex Gamma */
-/* ------------------------------------------------------------ */
-
+/* Evaluate complex gamma at fixed double-double precision through the guarded native family kernel. */
 qcomplex_t qc_gamma(qcomplex_t z)
 {
-    if (qf_eq(qc_imag(z), qf_from_double(0.0)))
+    if (qf_eq(qc_imag(z), QF_ZERO))
         return qc_make(qf_gamma(qc_real(z)), QF_ZERO);
-
-    if (qf_lt(qc_real(z), qf_from_double(0.5))) {
-        /* Reflection: Γ(z) = π / (sin(πz) Γ(1-z)) */
-        qcomplex_t sin_pi_z = qc_sin(qci_mul_real(z, QF_PI));
-        qcomplex_t gamma_1mz = qc_gamma(qc_sub(QC_ONE, z));
-        return qc_div(QC_PI, qc_mul(sin_pi_z, gamma_1mz));
-    }
-
-    qcomplex_t z_minus_one = qc_sub(z, QC_ONE);
-    qcomplex_t sum = lanczos_sum(z_minus_one);
-    qcomplex_t t = qc_add(z_minus_one, qc_make(QFI_LANCZOS_SHIFT, QF_ZERO)); /* g + 0.5, g = 7 */
-
-    return qc_mul(qci_mul_real(qc_pow(t, qc_sub(z, QC_HALF)), QF_SQRT_2PI), qc_mul(qc_exp(qc_neg(t)), sum));
+    NUM_SCOPE(scope);
+    number_t value = num_gamma(num_as_complex_prec(num_create_from_qcomplex(z), 106));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
 /* Evaluate the documented inverse branch and round once to double-double. */
@@ -85,22 +60,14 @@ qcomplex_t qc_factorialinv(qcomplex_t y)
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
+/* Evaluate complex log gamma with the same precision policy as the family's inverse functions. */
 qcomplex_t qc_lgamma(qcomplex_t z)
 {
-    if (qf_eq(qc_imag(z), qf_from_double(0.0)))
+    if (qf_eq(qc_imag(z), QF_ZERO))
         return qc_make(qf_lgamma(qc_real(z)), QF_ZERO);
-
-    if (qf_lt(qc_real(z), qf_from_double(0.5))) {
-        /* Reflection: lgamma(z) = log(π) - log(sin(πz)) - lgamma(1-z) */
-        qcomplex_t log_sin_piz = qc_log(qc_sin(qci_mul_real(z, QF_PI)));
-        qcomplex_t lg_1mz = qc_lgamma(qc_sub(QC_ONE, z));
-        return qc_sub(qc_sub(qc_log(QC_PI), log_sin_piz), lg_1mz);
-    }
-
-    qcomplex_t z_minus_one = qc_sub(z, QC_ONE);
-    qcomplex_t sum = lanczos_sum(z_minus_one);
-    qcomplex_t t = qc_add(z_minus_one, qc_make(QFI_LANCZOS_SHIFT, QF_ZERO));
-    return qc_add(qc_add(QC_LOG_SQRT_2PI, qc_mul(qc_sub(z, QC_HALF), qc_log(t))), qc_add(qc_neg(t), qc_log(sum)));
+    NUM_SCOPE(scope);
+    number_t value = num_lgamma(num_as_complex_prec(num_create_from_qcomplex(z), 106));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
 /* Evaluate the documented inverse branch and round once to double-double. */
@@ -108,6 +75,14 @@ qcomplex_t qc_lgammainv(qcomplex_t y)
 {
     NUM_SCOPE(scope);
     number_t value = num_lgammainv(num_as_complex_prec(num_create_from_qcomplex(y), 106));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
+}
+
+/* Evaluate the decreasing positive log-gamma inverse through the native scalar solver. */
+qcomplex_t qc_lgammainv_m1(qcomplex_t y)
+{
+    NUM_SCOPE(scope);
+    number_t value = num_lgammainv_m1(num_as_complex_prec(num_create_from_qcomplex(y), 106));
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
@@ -654,25 +629,22 @@ qcomplex_t qc_zetapinv(qcomplex_t y)
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
+/* Refine the principal complex gamma inverse with the guarded native family kernel. */
 qcomplex_t qc_gammainv(qcomplex_t z)
 {
-    if (qf_eq(qc_imag(z), qf_from_double(0.0)))
+    if (qf_eq(qc_imag(z), QF_ZERO))
         return qc_make(qf_gammainv(qc_real(z)), QF_ZERO);
+    NUM_SCOPE(scope);
+    number_t value = num_gammainv(num_as_complex_prec(num_create_from_qcomplex(z), 106));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
+}
 
-    if (qc_isnan(z) || (qf_eq(qc_real(z), QF_ZERO) && qf_eq(qc_imag(z), QF_ZERO)))
-        return qc_make(QF_NAN, QF_NAN);
-
-    qcomplex_t logz = qc_log(z);
-    qcomplex_t w;
-    w = qc_add(qc_make(QF_ONE_AND_HALF, QF_ZERO), logz);
-
-    for (int i = 0; i < QC_GAMMAINV_NEWTON_MAX_STEPS; i++) {
-        qcomplex_t delta = qc_div(qc_sub(qc_lgamma(w), logz), qc_digamma(w));
-        w = qc_sub(w, delta);
-        if (qci_abs_lt(delta, qf_from_double(1e-30)))
-            break;
-    }
-    return w;
+/* Evaluate the decreasing positive gamma inverse through the native scalar solver. */
+qcomplex_t qc_gammainv_m1(qcomplex_t y)
+{
+    NUM_SCOPE(scope);
+    number_t value = num_gammainv_m1(num_as_complex_prec(num_create_from_qcomplex(y), 106));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
 qcomplex_t qc_beta(qcomplex_t a, qcomplex_t b)

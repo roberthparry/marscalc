@@ -127,14 +127,27 @@ static void calc_lex(calc_parser_t *parser)
             parser->cursor += 2;
             parser->token = CALC_TOKEN_NAME;
         } else {
+            const char *fraction_start = NULL;
             do {
                 ++parser->cursor;
                 first = (unsigned char)*parser->cursor;
-                if (calc_fraction_glyph_bytes((const unsigned char *)parser->cursor) ||
+                if (!fraction_start && (calc_fraction_glyph_bytes((const unsigned char *)parser->cursor) ||
                     calc_fraction_digit_bytes((const unsigned char *)parser->cursor, true) ||
-                    !strncmp(parser->cursor, "⁄", 3))
-                    break;
+                    !strncmp(parser->cursor, "⁄", 3)))
+                    fraction_start = parser->cursor;
             } while (isalnum(first) || first == '_' || first >= 128);
+            if (fraction_start) {
+                /* A registered function owns its superscripts; otherwise retain implicit fraction multiplication. */
+                size_t length = (size_t)(parser->cursor - parser->start);
+                char name[64];
+                bool known = length < sizeof name;
+                if (known) {
+                    memcpy(name, parser->start, length);
+                    name[length] = 0;
+                    known = calc_operation_find(name) != NULL;
+                }
+                if (!known) parser->cursor = fraction_start;
+            }
             parser->token = CALC_TOKEN_NAME;
         }
     } else {

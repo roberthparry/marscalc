@@ -6,6 +6,7 @@
  * double while retaining a fixed-size, by-value representation. The module provides
  * arithmetic, comparisons, conversions, full-width uniform random sampling and mathematical functions over this type.
  * Special-function inverses retain double-double inputs and use guarded work on documented real branches.
+ * Gamma and log gamma include indexed increasing and decreasing positive inverse branches.
  *
  * This is fixed double-double arithmetic, not arbitrary-precision or exact rational
  * arithmetic. Use number_t when a calculation needs those facilities, or qcomplex_t
@@ -1189,6 +1190,14 @@ qfloat_t qf_lgamma(qfloat_t x);
 qfloat_t qf_lgammainv(qfloat_t y);
 
 /**
+ * @brief Invert log gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Target passed by value, at least log Gamma(x_min), where digamma(x_min) = 0.
+ * @return By-value double-double root, or NaN on a domain, convergence, work-limit or cancellation failure.
+ * The caller's default numerical precision is unchanged.
+ */
+qfloat_t qf_lgammainv_m1(qfloat_t y);
+
+/**
  * @brief Compute the digamma function for a qfloat_t argument.
  *
  * @param x Input value.
@@ -1618,12 +1627,20 @@ qfloat_t qf_bessel_Y(qfloat_t order, qfloat_t argument);
 qfloat_t qf_lommel_S(qfloat_t mu, qfloat_t nu, qfloat_t argument);
 
 /**
- * @brief Compute the main branch of the inverse of the gamma function.
- *
- * @param y Input value.
- * @return gammainv(y) (double-double precision).
+ * @brief Invert gamma on its increasing positive branch, Γ₀⁻¹.
+ * @param y Target at least gamma's positive minimum; passed by value.
+ * @return Double-double root at or above the positive digamma zero, or NaN outside the domain or on failure.
+ * qf_gammainv(1) returns 2; qf_gammainv_m1() selects the smaller positive root.
  */
 qfloat_t qf_gammainv(qfloat_t y);
+
+/**
+ * @brief Invert gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Target passed by value, at least Gamma(x_min), where digamma(x_min) = 0.
+ * @return By-value double-double root, or NaN on a domain, convergence, work-limit or cancellation failure.
+ * The caller's default numerical precision is unchanged.
+ */
+qfloat_t qf_gammainv_m1(qfloat_t y);
 
 /**
  * @brief Compute the principal branch of the Lambert W function.

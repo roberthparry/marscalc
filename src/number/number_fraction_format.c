@@ -2,8 +2,9 @@
  * @file number_fraction_format.c
  * @brief Bounded rational reconstruction for explicit numerical fraction presentation.
  *
- * Checks candidates against native real values without reparsing the stored operand. Continued fractions identify small,
- * ratios; a linear repetition check also recognises groups continuing to the selected decimal boundary.
+ * Formats exact rational operands directly and checks inferred candidates against native real values without reparsing
+ * the stored operand. Continued fractions identify small ratios; a linear repetition check also recognises groups
+ * continuing to the selected decimal boundary. Optional mixed-number output uses exact quotient and remainder operations.
  * Every candidate is checked against the original binary value at the full selected precision. Large decimal
  * denominators and weak accidental matches are rejected. Only text is returned: values, replay sources and
  * the calling thread's precision remain unchanged. Calculator formatting uses the controlled number facade.
@@ -162,12 +163,15 @@ static bool number_fraction_convergents(mpq_srcptr original, mpq_ptr candidate, 
     return found;
 }
 
-/* Fraction reconstruction produces presentation text only and never replaces the borrowed operand. */
-string_t *numi_format_fraction_approximation(number_t value, unsigned precision, unsigned digits)
+/* Fraction rendering and reconstruction produce text only and never replace the borrowed operand. */
+string_t *numi_format_fraction_text(number_t value, unsigned precision, unsigned digits, bool mixed)
 {
     if (precision < 53 || precision > 262144 || digits < 17 || digits > 78914 ||
-        !num_is_finite(value) || !num_is_real(value) || num_is_exact(value))
+        !num_is_finite(value) || !num_is_real(value))
         return NULL;
+    string_t *(*render)(const number_mpq_t *) = mixed ? number_mpq_to_mixed_text : number_mpq_to_text;
+    if (num_is_exact(value))
+        return number_kind_value(&value) == NUMBER_MPQ ? render(number_impl_const(&value)->value.mpq) : num_to_string(value);
     computation_t *control = computation_current();
     if (control && !computation_checkpoint(control, 0))
         return NULL;
@@ -215,7 +219,7 @@ string_t *numi_format_fraction_approximation(number_t value, unsigned precision,
         found = number_fraction_convergents(original, candidate, bound, tolerance, scratch);
     if (found && (!control || computation_checkpoint(control, 0))) {
         number_mpq_t *fraction = number_mpq_from_mpq(candidate);
-        text = fraction ? number_mpq_to_text(fraction) : NULL;
+        text = fraction ? render(fraction) : NULL;
         number_mpq_free(fraction);
     }
     mpz_clears(bound, scratch[0], scratch[1], scratch[2], NULL);

@@ -903,6 +903,16 @@ void number_mpq_free(number_mpq_t *value);
 int number_mpq_ensure(const number_mpq_t *value);
 mpq_srcptr number_mpq_value(const number_mpq_t *value);
 string_t *number_mpq_to_text(const number_mpq_t *value);
+
+/**
+ * @brief Render a borrowed exact rational as a whole part followed by a proper Unicode fraction.
+ * @param value Borrowed rational, including an immortal constant; never modified or released.
+ * @return Owned UTF-8 text released with string_free(), or NULL on invalid input or allocation failure.
+ * Proper fractions retain their ordinary glyph or stacked spelling; integers omit the fractional part.
+ * A negative sign applies to the complete mixed number. No working-precision limit or numeric rounding is used.
+ */
+string_t *number_mpq_to_mixed_text(const number_mpq_t *value);
+
 bool number_mpq_get_small_fraction(const number_mpq_t *value, long *numerator, long *denominator);
 int number_mpq_cmp(const number_mpq_t *a, const number_mpq_t *b);
 bool number_mpq_is_zero(const number_mpq_t *value);

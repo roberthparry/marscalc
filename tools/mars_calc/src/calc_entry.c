@@ -175,5 +175,12 @@ void calc_entry_inserted(GtkTextBuffer *buffer, GtkTextIter *end, char *text, in
     (void)data;
     GtkTextIter start = *end;
     gtk_text_iter_backward_chars(&start, (int)g_utf8_strlen(text, length));
-    gtk_text_buffer_remove_all_tags(buffer, &start, end);
+    /* Constant annotations own identities, not the editor's typography or other independent tags. */
+    GSList *tags = gtk_text_iter_get_tags(&start);
+    for (GSList *at = tags; at; at = at->next) {
+        GtkTextTag *tag = at->data;
+        if (g_object_get_data(G_OBJECT(tag), "calc-constant"))
+            gtk_text_buffer_remove_tag(buffer, tag, &start, end);
+    }
+    g_slist_free(tags);
 }

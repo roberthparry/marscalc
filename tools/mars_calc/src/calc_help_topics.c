@@ -12,6 +12,8 @@
 
 #include "mars_precision.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_fraction_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_keypad_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_header_internal.h"
@@ -58,6 +60,8 @@ typedef enum {
     HELP_PERCENT,
     HELP_DEC,
     HELP_FRAC,
+    HELP_A_OVER_B,
+    HELP_MIXED,
     HELP_DMS,
     HELP_LESS,
     HELP_MORE,
@@ -118,6 +122,8 @@ static const calc_help_control_info_t controls[HELP_CONTROL_COUNT] = {
     [HELP_PERCENT  ] = {NULL       , "representation-control", NULL                      , 29},
     [HELP_DEC      ] = {"Dec"      , "representation-control", NULL                      , -1},
     [HELP_FRAC     ] = {"Frac"     , "representation-control", NULL                      , -1},
+    [HELP_A_OVER_B ] = {"a/b"      , "representation-control", NULL                      , -1},
+    [HELP_MIXED    ] = {"a b/c"    , "representation-control", NULL                      , -1},
     [HELP_DMS      ] = {"° ′ ″"    , "representation-control", NULL                      , -1},
     [HELP_LESS     ] = {"−"        , "precision-step"        , NULL                      , -1},
     [HELP_MORE     ] = {"+"        , "precision-step"        , NULL                      , -1},
@@ -299,20 +305,62 @@ static const calc_help_section_t topic_2[] = {
 
 static const calc_help_section_t topic_3[] = {
     {
-        "Display 0.5 as 50%, or 0.355 as 35.5%, then return to decimal. Percentage presentation does not divide "
-        "the stored value by 100.",
-        2, {HELP_PERCENT, HELP_DEC}
+        "Entering a fraction\n\n"
+        "Type the numerator, click a/b, then type the denominator. For one half, click 1, a/b, 2. "
+        "After both fields are entered, the button shows a b/c, with a full-sized whole-part letter a and "
+        "smaller b/c, offering mixed-number entry. Ctrl+/ inserts the same fraction separator. "
+        "For two thirds, 2, a/b, 3 shows ⅔. An operator can finish the entry directly. "
+        "See Mixed numbers below for a whole part followed by a fraction. The fraction is exact and can be used "
+        "with arithmetic and functions. Ordinary division also works, but the fraction separator lets you enter "
+        "both parts as one operand.",
+        3, {HELP_ONE, HELP_A_OVER_B, HELP_TWO}
+    },
+    {
+        "RPN fraction calculation: 1/2 + 1/3 = 5/6\n\n"
+        "Click AC, then 1, a/b, 2 and Enter↑ to put one half in X. Enter 1, a/b, 3 and click +; "
+        "the addition commits the pending one third, so another Enter↑ is unnecessary. Click Frac to see ⅚. "
+        "Continue with 6 and × to obtain 5. The calculation uses the exact fractions even when Ans shows a decimal.",
+        12, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_ENTER, HELP_ONE,
+             HELP_A_OVER_B, HELP_THREE, HELP_PLUS, HELP_FRAC, HELP_SIX, HELP_TIMES}
+    },
+    {
+        "Mixed numbers in RPN: one and two thirds\n\n"
+        "Mixed fractions combine a whole number and a proper fraction: 1⅔ means 1 + 2/3. "
+        "Start with a/b; after the first two fields, the key changes to a b/c. "
+        "Click 1, a/b, 2, a b/c and 3 to enter 1⅔ as one operand. The mixed-number key changes the "
+        "unfinished fraction into a mixed number; Enter↑ commits it. There is no final a/b press. "
+        "Ctrl+/ works identically. Other fractions use raised and lowered digits, for example 1¹²⁄₃₅. "
+        "Backspace edits the final denominator digit, even when the fraction occupies one symbol. "
+        "Enter↑ or a function commits the operand and resets the entry cue for the next number. "
+        "You can also paste 1⅔. Frac displays the committed exact value as 1⅔.",
+        8, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_MIXED, HELP_THREE, HELP_ENTER, HELP_FRAC}
+    },
+    {
+        "Calculate with mixed fractions: 1⅔ + 2⅓ = 4\n\n"
+        "Click AC, then 1, a/b, 2, a b/c, 3 and Enter↑ to commit 1⅔. "
+        "Enter 2, a/b, 1, a b/c and 3, then click +. The addition commits the second mixed number "
+        "and gives 4; no extra Enter↑ is needed. The whole and fractional parts form one exact operand.",
+        13, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_MIXED, HELP_THREE, HELP_ENTER,
+             HELP_TWO, HELP_A_OVER_B, HELP_ONE, HELP_MIXED, HELP_THREE, HELP_PLUS}
     },
     {
         "Display an exact fraction or a convincing rational approximation, then return to decimal. For example, "
-        "1/2 + 1/3 can display as ⅚. A repeating decimal must continue through the selected precision; an "
+        "1/2 + 1/3 can display as ⅚; 5/3 displays as 1⅔ and -17/6 as -2⅚. Whole numbers omit the fractional part. "
+        "Each complex component is treated separately. A repeating decimal must continue through the selected precision; an "
         "abruptly truncated repeat is not treated as infinite. Unsuitable large approximations remain decimal.",
         2, {HELP_FRAC, HELP_DEC}
     },
     {
+        "Display 0.5 as 50%, or 0.355 as 35.5%, then return to decimal. Percentage presentation does not divide "
+        "the stored value by 100. Percentages pasted as literals, such as 50%, have the numerical value 0.5.",
+        2, {HELP_PERCENT, HELP_DEC}
+    },
+    {
         "Display degrees, minutes and seconds, then return to the original decimal angle unit. In RAD mode the "
         "angle is converted to degrees first. Both views use the original stored angle; changing presentation "
-        "does not change its value or unit.",
+        "does not change its value or unit. An exact ⅔ in DEG displays as 0°40′00″. "
+        "The same ⅔ in RAD displays as approximately 38°11′49.870831″ (seconds rounded to six decimal places "
+        "here); the button uses your selected precision. The stored fraction remains exactly 2/3.",
         2, {HELP_DMS, HELP_DEC}
     },
     {
@@ -321,11 +369,6 @@ static const calc_help_section_t topic_3[] = {
         "The division button commits the pending 6, so Enter↑ is unnecessary. The same button now reads Dec; "
         "click it to restore π/6 as a decimal number of radians.",
         6, {HELP_AC, HELP_PI, HELP_SIX, HELP_DIVIDE, HELP_DMS, HELP_DEC}
-    },
-    {
-        "While entering a number, insert a fraction separator. Ctrl+/ does the same. Percentages pasted as "
-        "literals, such as 50%, are parsed as the corresponding value 0.5.",
-        1, {HELP_FRAC}
     },
 };
 
@@ -408,7 +451,7 @@ static const calc_help_body_t bodies[] = {
     [CALC_HELP_START          ] = {topic_0, 4},
     [CALC_HELP_SEQUENCE            ] = {topic_1, 4},
     [CALC_HELP_FUNCTIONS      ] = {topic_2, 4},
-    [CALC_HELP_REPRESENTATIONS] = {topic_3, 5},
+    [CALC_HELP_REPRESENTATIONS] = {topic_3, G_N_ELEMENTS(topic_3)},
     [CALC_HELP_PRECISION      ] = {topic_4, 4},
     [CALC_HELP_MEMORY         ] = {topic_5, 4},
     [CALC_HELP_SHORTCUTS      ] = {NULL,    0},
@@ -455,8 +498,39 @@ static const calc_help_section_t dms_infix_example = {
          HELP_FIVE, HELP_FIVE, HELP_TWO, HELP_FOUR, HELP_EQUAL, HELP_DMS, HELP_DEC}
 };
 
+static const calc_help_section_t fraction_infix_example = {
+    "Infix fraction calculation: 1/2 + 1/3 = 5/6\n\n"
+    "Click AC, then 1, a/b, 2, +, 1, a/b, 3 and =. Click Frac to see ⅚. "
+    "Continue with ×, 6 and = to obtain 5. Fractions remain exact throughout the calculation; "
+    "you do not need to retype their decimal expansions.",
+    13, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_PLUS, HELP_ONE,
+         HELP_A_OVER_B, HELP_THREE, HELP_EQUAL, HELP_FRAC, HELP_TIMES, HELP_SIX, HELP_EQUAL}
+};
+
+static const calc_help_section_t fraction_infix_mixed = {
+    "Mixed numbers in Infix: one and two thirds\n\n"
+    "Mixed fractions combine a whole number and a proper fraction: 1⅔ means 1 + 2/3. "
+    "Start with a/b; after the first two fields, the key changes to a b/c. "
+    "Click 1, a/b, 2, a b/c and 3: the entry reads 1⅔. Click = to evaluate it; a third separator is "
+    "unnecessary. The second separator turns the first two fields into a whole part and numerator. "
+    "Ctrl+/ is the keyboard equivalent. Fractions without a single symbol use raised and lowered digits, "
+    "for example 1¹²⁄₃₅. An operator resets the key to a/b for the next operand. "
+    "You can also paste 1⅔ or type 1+2/3. Frac displays the exact answer as 1⅔.",
+    8, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_MIXED, HELP_THREE, HELP_EQUAL, HELP_FRAC}
+};
+
+static const calc_help_section_t fraction_infix_mixed_calculation = {
+    "Calculate with mixed fractions: 1⅔ + 2⅓ = 4\n\n"
+    "Click AC, then 1, a/b, 2, a b/c, 3, +, 2, a/b, 1, a b/c, 3 and =. "
+    "The unfinished expression reads 1⅔+2⅓; equals gives 4. "
+    "Each mixed number is one exact operand, so no additional parentheses or decimal conversion are needed.",
+    13, {HELP_AC, HELP_ONE, HELP_A_OVER_B, HELP_TWO, HELP_MIXED, HELP_THREE, HELP_PLUS,
+         HELP_TWO, HELP_A_OVER_B, HELP_ONE, HELP_MIXED, HELP_THREE, HELP_EQUAL}
+};
+
 static const calc_help_section_t *const representations_infix_sections[] = {
-    &topic_3[0], &topic_3[1], &topic_3[2], &dms_infix_example, &topic_3[4]
+    &topic_3[0], &fraction_infix_example, &fraction_infix_mixed, &fraction_infix_mixed_calculation,
+    &topic_3[4], &topic_3[5], &topic_3[6], &dms_infix_example
 };
 static const calc_help_section_t *const functions_infix_sections[] = {
     &topic_2[0], &functions_infix, &topic_2[2], &topic_2[3]
@@ -474,7 +548,7 @@ static const struct {
     const calc_help_section_t *const *sections;
     unsigned count;
 } infix_overrides[G_N_ELEMENTS(bodies)] = {
-    [CALC_HELP_REPRESENTATIONS] = {representations_infix_sections, 5},
+    [CALC_HELP_REPRESENTATIONS] = {representations_infix_sections, G_N_ELEMENTS(representations_infix_sections)},
     [CALC_HELP_FUNCTIONS] = {functions_infix_sections, 4},
     [CALC_HELP_PRECISION] = {precision_infix_sections, 4},
     [CALC_HELP_MEMORY   ] = {memory_infix_sections,    4},
@@ -503,7 +577,8 @@ static const calc_help_section_t *calc_help_section(unsigned index, unsigned sec
 /* Reuse the actual keypad's semantic CSS classes without adding an interactive calculator action. */
 GtkWidget *calc_help_key_new(const char *caption, const char *style)
 {
-    GtkWidget *label = gtk_label_new(caption);
+    GtkWidget *label = gtk_label_new(NULL);
+    calc_fraction_key_label(GTK_LABEL(label), caption);
     gtk_widget_add_css_class(label, "key");
     gtk_widget_add_css_class(label, "help-control");
     if (style) gtk_widget_add_css_class(label, style);
@@ -521,7 +596,7 @@ static GtkWidget *calc_help_controls_new(const calc_help_section_t *section)
     /* GTK 4.14 reports only one key's natural width when the minimum is one, even for a longer row.
      * Request a pair for multi-key illustrations so START alignment keeps compact rows and wraps correctly. */
     gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(flow), MIN(section->count, 2));
-    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), 8);
+    gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(flow), section->count);
     gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(flow), 4);
     gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(flow), 6);
     gtk_widget_set_halign(flow, GTK_ALIGN_START);
@@ -597,6 +672,7 @@ GtkWidget *calc_help_topic_new(unsigned index, bool rpn, bool degrees)
     if (index >= G_N_ELEMENTS(bodies) || !bodies[index].sections) return NULL;
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 18);
     if (index == CALC_HELP_START) gtk_widget_set_name(box, "marscalc-help-start");
+    if (index == CALC_HELP_REPRESENTATIONS) gtk_widget_set_name(box, "marscalc-help-representations");
     unsigned count = calc_help_section_count(index, rpn);
     for (unsigned i = 0; i < count; ++i) {
         const calc_help_section_t *section = calc_help_section(index, i, rpn);

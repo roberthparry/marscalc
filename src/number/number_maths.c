@@ -35,6 +35,8 @@ struct _number_root_problem_t {
     number_t (*binary_forward)(number_t, number_t);
     number_t (*binary_slope)(number_t, number_t);
     number_t (*binary_value_slope)(number_t, number_t, number_t *);
+    int (*mpfr_forward)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t);
+    int (*mpfr_slope)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t);
     bool second_argument;
     bool increasing;
     bool grow_lower;
@@ -96,6 +98,11 @@ static number_t inverse_slope(const number_root_problem_t *problem, number_t x, 
 static bool inverse_forward_real(mpfr_ptr out, const number_root_problem_t *problem, mpfr_srcptr x,
                                  number_t parameter, bool slope)
 {
+    int (*native)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t) = slope ? problem->mpfr_slope : problem->mpfr_forward;
+    if (native) {
+        native(out, x, MPFR_RNDN);
+        return !mpfr_nan_p(out);
+    }
     NUM_SCOPE(scope);
     number_t argument = inverse_real_number(x);
     number_t value = slope ? inverse_slope(problem, argument, parameter) : inverse_forward(problem, argument, parameter);
@@ -137,8 +144,9 @@ static bool inverse_real(mpfr_ptr out, const number_root_problem_t *problem, mpf
                           number_t parameter, size_t accuracy)
 {
     mpfr_prec_t work = mpfr_get_prec(out);
-    mpfr_t lo, hi, x, value, derivative, residual, next, bound, temporary;
-    mpfr_inits2(work, lo, hi, x, value, derivative, residual, next, bound, temporary, (mpfr_ptr)0);
+    mpfr_t lo, hi, initial_lo, initial_hi, x, value, derivative, residual, next, bound, temporary;
+    mpfr_inits2(work, lo, hi, initial_lo, initial_hi, x, value, derivative, residual, next, bound, temporary,
+                (mpfr_ptr)0);
     bool ok = false, endpoint = false, increasing = problem->increasing;
     bool paired = problem->value_slope || problem->binary_value_slope;
     if (!mpfr_number_p(target) ||
@@ -165,39 +173,71 @@ static bool inverse_real(mpfr_ptr out, const number_root_problem_t *problem, mpf
         mpfr_add(x, lo, hi, MPFR_RNDN);
         mpfr_div_ui(x, x, 2, MPFR_RNDN);
     }
-    for (size_t i = 0; i < accuracy * 2 + 256; ++i) {
-        if (!inverse_checkpoint()) goto done;
-        bool evaluated = paired ? inverse_value_slope_real(value, derivative, problem, x, parameter) :
-                                  inverse_forward_real(value, problem, x, parameter, false);
-        if (!evaluated || !mpfr_number_p(value))
+    mpfr_set(initial_lo, lo, MPFR_RNDN);
+    mpfr_set(initial_hi, hi, MPFR_RNDN);
+    mpfr_prec_t stage = work;
+    /* Work backwards so the penultimate stage is half-sized rather than almost full-sized. */
+    if (work > 512 && problem->mpfr_forward && problem->mpfr_slope)
+        while (stage > 128) stage = (stage + 1) / 2;
+    mpfr_ptr scratch[] = {value, derivative, residual, next, bound, temporary};
+    for (;;) {
+        mpfr_prec_round(x, stage, MPFR_RNDN);
+        for (size_t j = 0; j < sizeof scratch / sizeof *scratch; ++j) mpfr_set_prec(scratch[j], stage);
+        /* Coarse rounded signs must not narrow the next stage's certified branch bracket. */
+        mpfr_set(lo, initial_lo, MPFR_RNDN);
+        mpfr_set(hi, initial_hi, MPFR_RNDN);
+        if (mpfr_lessequal_p(x, lo) || mpfr_greaterequal_p(x, hi)) {
+            mpfr_add(x, lo, hi, MPFR_RNDN);
+            mpfr_div_ui(x, x, 2, MPFR_RNDN);
+        }
+        size_t stage_accuracy = stage == work ? accuracy : (size_t)stage / 2 - 16;
+        bool refined = false;
+        for (size_t i = 0; i < stage_accuracy * 2 + 256; ++i) {
+            if (!inverse_checkpoint()) goto done;
+            bool evaluated = paired ? inverse_value_slope_real(value, derivative, problem, x, parameter) :
+                                      inverse_forward_real(value, problem, x, parameter, false);
+            if (!evaluated || !mpfr_number_p(value)) break;
+            mpfr_sub(residual, value, target, MPFR_RNDN);
+            if (mpfr_zero_p(residual)) { refined = true; break; }
+            if (stage != work) {
+                /* A rounded coarse value cannot resolve a smaller residual, especially near a stationary point. */
+                mpfr_abs(bound, value, MPFR_RNDN);
+                if (mpfr_cmp_ui(bound, 1) < 0) mpfr_set_ui(bound, 1, MPFR_RNDN);
+                mpfr_mul_2si(bound, bound, -stage + 4, MPFR_RNDN);
+                mpfr_abs(temporary, residual, MPFR_RNDN);
+                if (mpfr_lessequal_p(temporary, bound)) { refined = true; break; }
+            }
+            if ((!paired && !inverse_forward_real(derivative, problem, x, parameter, true)) ||
+                !mpfr_number_p(derivative) || mpfr_zero_p(derivative)) break;
+            mpfr_div(next, residual, derivative, MPFR_RNDN);
+            mpfr_abs(bound, x, MPFR_RNDN);
+            mpfr_mul_2si(bound, bound, -(long)stage_accuracy - 8, MPFR_RNDN);
+            mpfr_abs(temporary, next, MPFR_RNDN);
+            if (mpfr_lessequal_p(temporary, bound)) {
+                mpfr_abs(bound, target, MPFR_RNDN);
+                if (mpfr_cmp_ui(bound, 1) < 0) mpfr_set_ui(bound, 1, MPFR_RNDN);
+                mpfr_mul_2si(bound, bound, -(long)stage_accuracy - 8, MPFR_RNDN);
+                mpfr_abs(temporary, residual, MPFR_RNDN);
+                if (mpfr_lessequal_p(temporary, bound)) { refined = true; break; }
+            }
+            if ((mpfr_sgn(residual) > 0) == increasing) mpfr_set(hi, x, MPFR_RNDN);
+            else mpfr_set(lo, x, MPFR_RNDN);
+            mpfr_sub(next, x, next, MPFR_RNDN);
+            if (!mpfr_number_p(next) || mpfr_lessequal_p(next, lo) || mpfr_greaterequal_p(next, hi)) {
+                mpfr_add(next, lo, hi, MPFR_RNDN);
+                mpfr_div_ui(next, next, 2, MPFR_RNDN);
+            }
+            mpfr_set(x, next, MPFR_RNDN);
+        }
+        if (stage == work) {
+            if (refined) { mpfr_set(out, x, MPFR_RNDN); ok = true; }
             goto done;
-        mpfr_sub(residual, value, target, MPFR_RNDN);
-        if (mpfr_zero_p(residual)) { mpfr_set(out, x, MPFR_RNDN); ok = true; goto done; }
-        if ((!paired && !inverse_forward_real(derivative, problem, x, parameter, true)) ||
-            !mpfr_number_p(derivative) ||
-            mpfr_zero_p(derivative)) goto done;
-        mpfr_div(next, residual, derivative, MPFR_RNDN);
-        mpfr_abs(bound, x, MPFR_RNDN);
-        mpfr_mul_2si(bound, bound, -(long)accuracy - 8, MPFR_RNDN);
-        mpfr_abs(temporary, next, MPFR_RNDN);
-        if (mpfr_lessequal_p(temporary, bound)) {
-            mpfr_abs(bound, target, MPFR_RNDN);
-            if (mpfr_cmp_ui(bound, 1) < 0) mpfr_set_ui(bound, 1, MPFR_RNDN);
-            mpfr_mul_2si(bound, bound, -(long)accuracy - 8, MPFR_RNDN);
-            mpfr_abs(temporary, residual, MPFR_RNDN);
-            if (mpfr_lessequal_p(temporary, bound)) { mpfr_set(out, x, MPFR_RNDN); ok = true; goto done; }
         }
-        if ((mpfr_sgn(residual) > 0) == increasing) mpfr_set(hi, x, MPFR_RNDN);
-        else mpfr_set(lo, x, MPFR_RNDN);
-        mpfr_sub(next, x, next, MPFR_RNDN);
-        if (!mpfr_number_p(next) || mpfr_lessequal_p(next, lo) || mpfr_greaterequal_p(next, hi)) {
-            mpfr_add(next, lo, hi, MPFR_RNDN);
-            mpfr_div_ui(next, next, 2, MPFR_RNDN);
-        }
-        mpfr_set(x, next, MPFR_RNDN);
+        /* Near a stationary endpoint the coarse slope can round to zero; increase precision before rejecting it. */
+        stage = stage > work / 2 ? work : stage * 2;
     }
 done:
-    mpfr_clears(lo, hi, x, value, derivative, residual, next, bound, temporary, (mpfr_ptr)0);
+    mpfr_clears(lo, hi, initial_lo, initial_hi, x, value, derivative, residual, next, bound, temporary, (mpfr_ptr)0);
     return ok;
 }
 
@@ -5442,6 +5482,8 @@ static bool number_lgammainv_prepare(mpfr_srcptr y, number_t parameter, mpfr_ptr
 static const number_root_problem_t lgamma_root = {
     .forward = num_lgamma,
     .slope = num_digamma,
+    .mpfr_forward = mpfr_lngamma,
+    .mpfr_slope = mpfr_digamma,
     .increasing = true,
     .grow_upper = true,
     .anchor = 2.0,
@@ -5470,6 +5512,59 @@ number_t num_lgammainv(number_t y)
                                      number_mpfr_lgammainv_mut, number_mpc_lgammainv_mut);
 }
 
+static bool number_lgammainv_m1_prepare(mpfr_srcptr y, number_t parameter, mpfr_ptr lo, mpfr_ptr hi,
+                                        mpfr_ptr x, mpfr_ptr temporary, size_t accuracy, bool *complete)
+{
+    (void)parameter;
+    (void)complete;
+    mpfr_set_zero(lo, 1);
+    if (mpfr_sgn(y) >= 0) {
+        mpfr_set_ui(hi, 1, MPFR_RNDN);
+        mpfr_neg(temporary, y, MPFR_RNDN);
+        mpfr_exp(x, temporary, MPFR_RNDN);
+    } else {
+        mpfr_set_zero(temporary, 1);
+        if (!inverse_real(hi, &digamma_root, temporary, NUM_ZERO, accuracy + 32)) return false;
+        mpfr_lngamma(temporary, hi, MPFR_RNDN);
+        if (mpfr_less_p(y, temporary)) return false;
+        mpfr_add_ui(x, hi, 1, MPFR_RNDN);
+        mpfr_div_ui(x, x, 2, MPFR_RNDN);
+    }
+    return mpfr_number_p(x) && mpfr_sgn(x) > 0;
+}
+
+static const number_root_problem_t lgamma_m1_root = {
+    .forward = num_lgamma,
+    .slope = num_digamma,
+    .mpfr_forward = mpfr_lngamma,
+    .mpfr_slope = mpfr_digamma,
+    .increasing = false,
+    .anchor = 0.5,
+    .prepare = number_lgammainv_m1_prepare,
+};
+
+static int number_mpfr_lgammainv_m1_mut(mpfr_t y)
+{
+    return number_root_mpfr(y, NUM_ZERO, &lgamma_m1_root);
+}
+
+static int number_mpc_lgammainv_m1_mut(mpc_ptr out, mpc_srcptr y, mpc_rnd_t rnd)
+{
+    return number_root_mpc(out, y, NUM_ZERO, rnd, &lgamma_m1_root);
+}
+
+static double number_double_lgammainv_m1(double y)
+{
+    return number_root_double(y, NUM_ZERO, &lgamma_m1_root);
+}
+
+/* Invert log gamma on the decreasing positive branch without exponentiating its target. */
+number_t num_lgammainv_m1(number_t y)
+{
+    return number_apply_root_unary(y, number_double_lgammainv_m1, qf_lgammainv_m1, qc_lgammainv_m1,
+                                    number_mpfr_lgammainv_m1_mut, number_mpc_lgammainv_m1_mut);
+}
+
 number_t num_digamma(const number_t number)
 {
     return number_apply_nonreal_complex_unary_or_dispatch(number, NULL, qf_digamma, qc_digamma, number_mpfr_digamma_mut,
@@ -5490,9 +5585,17 @@ static bool number_digammainv_prepare(mpfr_srcptr y, number_t parameter, mpfr_pt
     return mpfr_number_p(x) && mpfr_number_p(hi);
 }
 
+static int root_real_trigamma(mpfr_ptr out, mpfr_srcptr x, mpfr_rnd_t rounding)
+{
+    mpfr_set(out, x, rounding);
+    return number_mpfr_trigamma_mut(out);
+}
+
 static const number_root_problem_t digamma_root = {
     .forward = num_digamma,
     .slope = num_trigamma,
+    .mpfr_forward = mpfr_digamma,
+    .mpfr_slope = root_real_trigamma,
     .increasing = true,
     .grow_upper = true,
     .anchor = 2.0,
@@ -7080,6 +7183,56 @@ number_t num_gammainv(const number_t number)
 {
     return number_apply_nonreal_complex_unary_or_dispatch(number, NULL, qf_gammainv, qc_gammainv,
                                                           number_mpfr_gammainv_mut, number_mpc_gammainv);
+}
+
+static bool number_gammainv_m1_real(mpfr_ptr out, mpfr_srcptr y, number_t parameter, size_t accuracy)
+{
+    if (!mpfr_number_p(y) || mpfr_sgn(y) <= 0) return false;
+    mpfr_t logarithm;
+    mpfr_init2(logarithm, mpfr_get_prec(out));
+    mpfr_log(logarithm, y, MPFR_RNDN);
+    bool ok = inverse_real(out, &lgamma_m1_root, logarithm, parameter, accuracy);
+    mpfr_clear(logarithm);
+    return ok;
+}
+
+static bool number_gammainv_m1_complex(mpc_ptr out, mpc_srcptr y, size_t accuracy)
+{
+    mpc_t logarithm;
+    mpc_init2(logarithm, mpc_get_prec(out));
+    mpc_log(logarithm, y, MPC_RNDNN);
+    bool ok = inverse_complex_finite(logarithm) &&
+              inverse_complex(out, &lgamma_m1_root, logarithm, NUM_ZERO, accuracy);
+    mpc_clear(logarithm);
+    return ok;
+}
+
+static const number_root_problem_t gamma_m1_root = {
+    .forward = num_gamma,
+    .real_inverse = number_gammainv_m1_real,
+    .complex_inverse = number_gammainv_m1_complex,
+};
+
+static int number_mpfr_gammainv_m1_mut(mpfr_t y)
+{
+    return number_root_mpfr(y, NUM_ZERO, &gamma_m1_root);
+}
+
+static int number_mpc_gammainv_m1_mut(mpc_ptr out, mpc_srcptr y, mpc_rnd_t rnd)
+{
+    return number_root_mpc(out, y, NUM_ZERO, rnd, &gamma_m1_root);
+}
+
+static double number_double_gammainv_m1(double y)
+{
+    return number_root_double(y, NUM_ZERO, &gamma_m1_root);
+}
+
+/* Recover the smaller positive gamma preimage, with logarithmic residuals at the operand precision. */
+number_t num_gammainv_m1(number_t y)
+{
+    return number_apply_root_unary(y, number_double_gammainv_m1, qf_gammainv_m1, qc_gammainv_m1,
+                                    number_mpfr_gammainv_m1_mut, number_mpc_gammainv_m1_mut);
 }
 
 static number_t number_error_math(number_t number, number_double_unary_fn fast,

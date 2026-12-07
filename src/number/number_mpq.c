@@ -2,7 +2,8 @@
  * @file number_mpq.c
  * @brief Exact rational arithmetic backend.
  *
- * Implements rational storage, operations and predicates over exact numerator and denominator values. This path
+ * Implements rational storage, operations, predicates and proper or mixed presentation over exact numerator and
+ * denominator values. This path
  * preserves fractions without introducing floating-point rounding.
  *
  * This belongs to number_t's shared scalar layer. Preserve exactness, precision policy and the distinction between
@@ -502,6 +503,39 @@ string_t *number_mpq_to_text(const number_mpq_t *value)
     text = glyph ? number_mpq_format_glyph_fraction_text(negative, glyph)
                  : number_mpq_format_stacked_fraction_text(negative, numerator, mpq_denref(value->value));
     mpz_clear(numerator);
+    return text;
+}
+
+/* Split improper fractions with exact integer division, preserving the original rational and its sign. */
+string_t *number_mpq_to_mixed_text(const number_mpq_t *value)
+{
+    mpq_srcptr source = number_mpq_value(value);
+    if (!source)
+        return NULL;
+    if (mpz_cmp_ui(mpq_denref(source), 1) == 0 || mpz_cmpabs(mpq_numref(source), mpq_denref(source)) < 0)
+        return number_mpq_to_text(value);
+    mpz_t whole;
+    mpq_t remainder;
+    mpz_init(whole);
+    mpq_init(remainder);
+    mpz_tdiv_qr(whole, mpq_numref(remainder), mpq_numref(source), mpq_denref(source));
+    mpz_abs(mpq_numref(remainder), mpq_numref(remainder));
+    mpz_set(mpq_denref(remainder), mpq_denref(source));
+    number_mpz_t *integer = number_mpz_from_mpz(whole);
+    string_t *text = integer ? number_mpz_to_text(integer) : NULL;
+    number_mpz_free(integer);
+    if (text && mpq_sgn(remainder)) {
+        number_mpq_t *proper = number_mpq_from_mpq(remainder);
+        string_t *fraction = proper ? number_mpq_to_text(proper) : NULL;
+        if (!fraction || string_append_string(text, fraction) < 0) {
+            string_free(text);
+            text = NULL;
+        }
+        string_free(fraction);
+        number_mpq_free(proper);
+    }
+    mpq_clear(remainder);
+    mpz_clear(whole);
     return text;
 }
 

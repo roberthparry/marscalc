@@ -457,7 +457,7 @@ int number_mpfr_gammainv_mut(mpfr_t value)
     qfloat_t seed = qf_gammainv(qf_from_double(mpfr_get_d(source, MPFR_RNDN)));
     double initial = qf_to_double(seed);
     if (isfinite(initial) && initial > 0) mpfr_set_d(x, initial, MPFR_RNDN);
-    else if (mpfr_cmp_ui(source, 1u) <= 0) mpfr_set_ui(x, 1u, MPFR_RNDN);
+    else if (mpfr_cmp_ui(source, 1u) <= 0) mpfr_set_d(x, 1.5, MPFR_RNDN);
     else {
         mpfr_log(x, source, MPFR_RNDN);
         if (mpfr_cmp_d(x, 1.5) < 0) mpfr_set_d(x, 1.5, MPFR_RNDN);
@@ -529,6 +529,8 @@ int number_mpc_gammainv(mpc_ptr out, mpc_srcptr input, mpc_rnd_t rounding)
     mpfr_inits2(stage, magnitude, scale, (mpfr_ptr)0);
     mpc_log(value, input, MPC_RNDNN);
     mpfr_add_d(mpc_realref(value), mpc_realref(value), 1.5, MPFR_RNDN);
+    /* A negative log-magnitude must not seed the decreasing positive gamma branch. */
+    if (mpfr_cmp_d(mpc_realref(value), 1.5) < 0) mpfr_set_d(mpc_realref(value), 1.5, MPFR_RNDN);
     bool complete = false;
     for (;;) {
         mpc_log(logarithm, input, MPC_RNDNN);

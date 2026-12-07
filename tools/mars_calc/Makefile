@@ -36,6 +36,7 @@ CALC_CORE_SRCS := tools/mars_calc/src/calc_angles.c tools/mars_calc/src/calc_ann
     tools/mars_calc/src/calc_replay.c \
     tools/mars_calc/src/calc_replay_storage.c tools/mars_calc/src/calc_values.c
 CALC_GUI_SRCS := tools/mars_calc/src/calc_chooser.c tools/mars_calc/src/calc_desktop.c tools/mars_calc/src/calc_entry.c \
+    tools/mars_calc/src/calc_fraction_entry.c \
     tools/mars_calc/src/calc_text_view.c \
     tools/mars_calc/src/calc_header.c \
     tools/mars_calc/src/calc_stack_grid.c tools/mars_calc/src/calc_display_scroll.c \
@@ -79,7 +80,7 @@ CALC_GUIDE_CAPTURE := $(CALC_BUILD_DIR)/tests/gui/capture_calc_guide
 CALC_HELP_CAPTURE := $(CALC_BUILD_DIR)/tools/capture_calc_help
 CALC_HELP_IMAGE := tools/mars_calc/assets/help-usage.png
 CALC_CLICK_SOUND := tools/mars_calc/assets/button-tap.wav
-CALC_HELP_OBJS := $(addprefix $(CALC_BUILD_DIR)/,calc_help.o calc_help_credits.o calc_help_reference.o calc_help_topics.o \
+CALC_HELP_OBJS := $(addprefix $(CALC_BUILD_DIR)/,calc_help.o calc_help_credits.o calc_help_reference.o calc_help_topics.o calc_fraction_entry.o \
     calc_help_sequence.o calc_help_usage.o calc_help_formula.o calc_header.o calc_icon.o calc_skin.o calc_settings.o)
 CALC_SCREENSHOT_DIR ?= docs/images/marscalc
 CALC_XVFB_RUN ?= xvfb-run
@@ -321,12 +322,12 @@ $(CALC_GUI_SOUND_OUTPUT_TEST): tools/mars_calc/tests/gui/test_calc_sound_output.
 	    -Wl,--wrap=g_timeout_add,--wrap=g_timeout_add_seconds,--wrap=g_source_remove $(CALC_GTK_LIBS) -o $@
 
 $(CALC_GUI_DISPLAY_TEST): tools/mars_calc/tests/gui/test_calc_display.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_skin.o) \
+    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o) \
     $(CALC_HEADERS) $(MARSCALC_STATIC_LIB) $(CALC_ASSETS)/.ready
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) -Itools/mars_calc/src $(CALC_GTK_CFLAGS) $< \
 	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-	    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_skin.o) \
+	    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o) \
 	    -Wl,--wrap=gtk_event_controller_get_current_event_state \
 	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -ldl -o $@
 

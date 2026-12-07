@@ -8,6 +8,7 @@
  * keep audio development packages out of the build; no player process, worker thread or per-key I/O is used.
  */
 #include <dlfcn.h>
+#include <glib.h>
 #include <limits.h>
 #include <string.h>
 

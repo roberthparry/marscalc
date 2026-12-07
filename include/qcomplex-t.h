@@ -7,6 +7,7 @@
  * and complex mathematical functions, using the fixed precision of its components. Uniform random sampling
  * supplies independent full-width real and imaginary coordinates in the half-open unit square.
  * Selected special-function inverses continue documented real inverse branches into complex targets.
+ * Gamma and log gamma include indexed increasing and decreasing positive inverse branches.
  * Continuation follows a checked straight target path; an obstructed path produces NaN, and real targets
  * outside the documented real branch remain invalid.
  *
@@ -532,6 +533,15 @@ qcomplex_t qc_lgamma(qcomplex_t z);                        /**< log gamma */
  * @return By-value double-double result, or NaN on domain, convergence, work-limit or cancellation failure.
  */
 qcomplex_t qc_lgammainv(qcomplex_t y);
+
+/**
+ * @brief Invert log gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Target passed by value; real targets must be at least log Gamma(x_min).
+ * @return By-value double-double complex root, or NaN on a domain, convergence, work-limit or cancellation failure.
+ * The selected real branch defines the complex continuation; the input and global precision are unchanged.
+ */
+qcomplex_t qc_lgammainv_m1(qcomplex_t y);
+
 qcomplex_t qc_digamma(qcomplex_t z);                       /**< digamma */
 
 /**
@@ -821,7 +831,21 @@ qcomplex_t qc_lauricella_F(qcomplex_t a, const qcomplex_t *b, qcomplex_t c, cons
 qcomplex_t qc_hypergeometric_pFq(const qcomplex_t *upper, size_t upper_count, const qcomplex_t *lower,
                                  size_t lower_count, qcomplex_t argument); /**< Generalised hypergeometric pFq */
 qcomplex_t qc_legendre_chi(qcomplex_t s, qcomplex_t z);                    /**< Legendre chi chi_s(z), integer s */
-qcomplex_t qc_gammainv(qcomplex_t z);                                      /**< inverse gamma */
+/**
+ * @brief Invert gamma on the increasing positive branch and its checked complex continuation.
+ * @param z Target, passed by value; real targets must be at least gamma's positive minimum.
+ * @return Double-double complex root, or NaN for an invalid domain or failed convergence.
+ * qc_gammainv(1) returns 2; qc_gammainv_m1() selects the smaller positive branch.
+ */
+qcomplex_t qc_gammainv(qcomplex_t z);
+
+/**
+ * @brief Invert gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Target passed by value; real targets must be at least Gamma(x_min).
+ * @return By-value double-double complex root, or NaN on a domain, convergence, work-limit or cancellation failure.
+ * The selected real branch defines the complex continuation; the input and global precision are unchanged.
+ */
+qcomplex_t qc_gammainv_m1(qcomplex_t y);
 qcomplex_t qc_beta(qcomplex_t a, qcomplex_t b);                            /**< beta function */
 qcomplex_t qc_logbeta(qcomplex_t a, qcomplex_t b);                         /**< log beta */
 qcomplex_t qc_binomial(qcomplex_t a, qcomplex_t b);                        /**< binomial coefficient */

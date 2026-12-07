@@ -6,7 +6,8 @@
  * Explicit fraction and percentage views
  * change presentation only; DMS conversion belongs to calc_angles.c. Approximate complex components below
  * the selected relative precision are omitted using their normalised direction; exact components remain visible.
- * Fraction view can reconstruct convincing bounded ratios without changing the stored number. Clipboard output extracts
+ * Fraction view uses mixed numbers for improper ratios and can reconstruct convincing bounded ratios without changing
+ * the stored number. Clipboard output extracts
  * exact rational components and writes
  * ordinary numeric input syntax so copying and pasting does not lose exactness. Formatting borrows controller
  * values, uses temporary rounded copies where needed, restores the caller's numeric context and never reconstructs operands.
@@ -91,9 +92,7 @@ static string_t *calc_fraction_real(number_t value, unsigned precision)
 {
     if (num_is_zero(value) && signbit(num_to_double(value)))
         return calc_decimal_real(value, precision);
-    if (num_is_exact(value))
-        return num_to_string(value);
-    string_t *text = numi_format_fraction_approximation(value, precision, mars_precision_digits(precision));
+    string_t *text = numi_format_fraction_text(value, precision, mars_precision_digits(precision), true);
     return text ? text : calc_decimal_real(value, precision);
 }
 
@@ -158,9 +157,7 @@ string_t *calc_result_text(const calc_t *calculator)
 
 static string_t *calc_fraction_text(const calc_t *calculator)
 {
-    number_t value = calc_borrow_result(calculator), real, imaginary;
-    if (numi_format_borrow_parts(value, &real, &imaginary) && num_is_exact(real) && num_is_exact(imaginary))
-        return num_to_string(value);
+    number_t value = calc_borrow_result(calculator);
     return calc_value_presentation(value, calc_precision(calculator), true, false, NULL);
 }
 

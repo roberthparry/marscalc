@@ -110,7 +110,7 @@ static const calc_key_t calc_shortcut_keys[CALC_SHORTCUT_KEYS] = {
     [27] = {"erfc⁻¹", "erfcinv", CALC_KEY_OPERATION},
 };
 
-static const uint8_t calc_shortcut_levels[209] = {
+static const uint8_t calc_shortcut_levels[215] = {
     [  6] = 4, /* abs */
     [ 31] = 12, /* arg */
     [ 37] = 8, /* atan2 */
@@ -125,34 +125,35 @@ static const uint8_t calc_shortcut_levels[209] = {
     [ 86] = 31, /* erfinv */
     [ 94] = 7, /* gamma */
     [ 99] = 17, /* gammainv */
-    [100] = 21, /* gcd */
-    [110] = 19, /* hypot */
-    [111] = 10, /* im */
-    [112] = 10, /* imag */
-    [123] = 28, /* lambert_w0 */
-    [124] = 29, /* lambert_wm1 */
-    [127] = 22, /* lcm */
-    [141] = 6, /* mod */
-    [147] = 25, /* normal_cdf */
-    [148] = 26, /* normal_inv */
-    [153] = 26, /* normal_quantile */
-    [160] = 1, /* pow10 */
-    [163] = 28, /* productlog */
-    [167] = 9, /* re */
-    [168] = 9, /* real */
-    [170] = 6, /* remainder */
-    [171] = 3, /* root */
-    [178] = 20, /* sgn */
-    [181] = 20, /* sign */
-    [183] = 23, /* sinc */
-    [202] = 27, /* xexp */
+    [101] = 21, /* gcd */
+    [111] = 19, /* hypot */
+    [112] = 10, /* im */
+    [113] = 10, /* imag */
+    [124] = 28, /* lambert_w0 */
+    [125] = 29, /* lambert_wm1 */
+    [128] = 22, /* lcm */
+    [145] = 6, /* mod */
+    [151] = 25, /* normal_cdf */
+    [152] = 26, /* normal_inv */
+    [157] = 26, /* normal_quantile */
+    [164] = 1, /* pow10 */
+    [167] = 28, /* productlog */
+    [171] = 9, /* re */
+    [172] = 9, /* real */
+    [174] = 6, /* remainder */
+    [175] = 3, /* root */
+    [182] = 20, /* sgn */
+    [185] = 20, /* sign */
+    [187] = 23, /* sinc */
+    [206] = 27, /* xexp */
+    [213] = 17, /* Γ₀⁻¹ */
 };
 
 static const uint64_t calc_keypad_membership[] = {
     [0] = UINT64_C(0x8000005c181084bf),
-    [1] = UINT64_C(0x0002000003808004),
-    [2] = UINT64_C(0x8f40000080028388),
-    [3] = UINT64_C(0x0000000000000003),
+    [1] = UINT64_C(0x0004000003808004),
+    [2] = UINT64_C(0xf400000800283210),
+    [3] = UINT64_C(0x0000000000000038),
 };
 
 /* Borrow the ordered process-lifetime descriptors. */

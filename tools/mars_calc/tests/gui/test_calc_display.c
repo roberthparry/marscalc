@@ -15,8 +15,11 @@
 #include <string.h>
 #include <gtk/gtk.h>
 
+#include "file-t.h"
 #include "format-t.h"
 #include "calc_engine.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_fraction_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_skin_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
@@ -78,6 +81,205 @@ static char *buffer_text(GtkWidget *editor)
     return gtk_text_buffer_get_text(buffer, &start, &end, false);
 }
 
+static bool fraction_entry_keys(calc_display_t *display, const char *keys, bool keyboard)
+{
+    GtkWidget *editor = calc_display_editor(display);
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+    bool ok = true;
+    for (const char *at = keys; *at; ++at) {
+        if (*at == '~') g_signal_emit_by_name(editor, "backspace");
+        else {
+            char digit[2] = {*at, 0};
+            const char *text = *at == '|' ? "⁄" : digit;
+            if (keyboard) gtk_text_buffer_insert_at_cursor(buffer, text, -1);
+            else ok = calc_display_insert(display, text) && ok;
+        }
+    }
+    return ok;
+}
+
+static bool fraction_entry_cases(calc_display_t *display, calc_t *calculator)
+{
+    /* Stateful key sequences include transient fields, so their fixture belongs beside the GTK editor checks. */
+    static const struct { const char *keys, *entry, *value; } cases[] = {
+        {"1|2",             "½",           "1/2"},
+        {"1|3",             "⅓",           "1/3"},
+        {"2|3",             "⅔",           "2/3"},
+        {"1|4",             "¼",           "1/4"},
+        {"3|4",             "¾",           "3/4"},
+        {"1|5",             "⅕",           "1/5"},
+        {"2|5",             "⅖",           "2/5"},
+        {"3|5",             "⅗",           "3/5"},
+        {"4|5",             "⅘",           "4/5"},
+        {"1|6",             "⅙",           "1/6"},
+        {"5|6",             "⅚",           "5/6"},
+        {"1|7",             "⅐",           "1/7"},
+        {"1|8",             "⅛",           "1/8"},
+        {"3|8",             "⅜",           "3/8"},
+        {"5|8",             "⅝",           "5/8"},
+        {"7|8",             "⅞",           "7/8"},
+        {"1|9",             "⅑",           "1/9"},
+        {"1|10",            "⅒",           "1/10"},
+        {"1|2|3",           "1⅔",          "5/3"},
+        {"1|12|35",         "1¹²⁄₃₅",       "47/35"},
+        {"23|45|67",        "23⁴⁵⁄₆₇",      "1586/67"},
+        {"-1|2|3",          "-1⅔",         "-5/3"},
+        {"1|2|3|",          "1⅔",          "5/3"},
+        {"1|2|3~4",         "1²⁄₄",        "3/2"},
+        {"1|2|~",           "½",           "1/2"},
+        {"2|~",             "2",           "2"},
+        {"1|10~2",          "¹⁄₁₂",         "1/12"},
+        {"1|102",           "¹⁄₁₀₂",        "1/102"},
+        {"1|10|30",         "1¹⁰⁄₃₀",       "4/3"},
+        {"2|03",            "²⁄₀₃",         "2/3"},
+        {"1|0|2",           "1⁰⁄₂",         "1"},
+        {"1|2+1|3",         "½+⅓",         "5/6"},
+        {"5+1|2|3",         "5+1⅔",        "20/3"},
+        {"(1|2|3)*3",       "(1⅔)*3",      "5"},
+        {"1/2",             "1/2",         "1/2"},
+        {"0.5|3",           "0.5⁄3",       NULL},
+        {"1e-2|5",          "1e-2⁄5",      NULL},
+    };
+    bool ok = true;
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        calc_display_set_infix(display, mode != 0);
+        ok = calc_set_mode(calculator, mode ? CALC_INFIX : CALC_RPN) && ok;
+        for (unsigned i = 0; i < G_N_ELEMENTS(cases); ++i) {
+            ok = calc_action(calculator, "clear") && calc_display_set_input(display, "") && ok;
+            bool entered = fraction_entry_keys(display, cases[i].keys, mode != 0);
+            bool matches = entered && !strcmp(calc_display_input(display), cases[i].entry);
+            string_t *source = calc_display_source(display);
+            bool evaluated = cases[i].value && source && calc_enter(calculator, string_c_str(source));
+            number_t actual = calc_result(calculator);
+            number_t expected = cases[i].value ? num_create_from_string(cases[i].value) : NUM_NAN;
+            bool exact = !cases[i].value || (evaluated && num_eq(actual, expected) && num_is_exact(actual));
+            if (!matches || !exact)
+                g_printerr("Fraction keys %s (%s): entry %s; wanted %s; exact=%d\n", cases[i].keys,
+                           mode ? "keyboard" : "keypad", calc_display_input(display), cases[i].entry, exact);
+            ok = matches && exact && ok;
+            num_destroy(&actual);
+            num_destroy(&expected);
+            string_free(source);
+        }
+    }
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(calc_display_editor(display)));
+    GtkTextIter at;
+    ok = calc_display_set_input(display, "1¹²⁄₃₅") && ok;
+    gtk_text_buffer_get_iter_at_offset(buffer, &at, 5);
+    gtk_text_buffer_place_cursor(buffer, &at);
+    ok = calc_display_insert(display, "4") && !strcmp(calc_display_input(display), "1¹²⁄₃₄₅") && ok;
+    ok = calc_display_set_input(display, "1⅔") && ok;
+    GtkTextIter last;
+    gtk_text_buffer_get_iter_at_offset(buffer, &at, 1);
+    gtk_text_buffer_get_end_iter(buffer, &last);
+    gtk_text_buffer_select_range(buffer, &last, &at);
+    ok = calc_display_insert(display, "2") && !strcmp(calc_display_input(display), "12") && ok;
+    ok = calc_display_set_input(display, "1⅔") && fraction_entry_keys(display, "~", false) &&
+         !strcmp(calc_display_input(display), "1²⁄") && ok;
+    calc_display_set_infix(display, false);
+    calc_display_set_infix(display, true);
+    ok = fraction_entry_keys(display, "3", true) && !strcmp(calc_display_input(display), "1⅔") && ok;
+    ok = calc_display_set_input(display, "1⁄2") && fraction_entry_keys(display, "|3", false) &&
+         !strcmp(calc_display_input(display), "1⅔") && ok;
+    return ok;
+}
+
+static bool fraction_entry_session(calc_display_t *display, calc_t *calculator)
+{
+    string_t *temporary = string_new_with("/tmp");
+    file_t *root = file_create_temp_directory(temporary);
+    string_t *path = root ? fmt_string("{root}/fractions", FMT(root, file_path(root))) : NULL;
+    file_t *session = path ? file_new(path) : NULL;
+    static const char *const pending[] = {"²⁄", "½", "1²⁄", "1⅔", "1¹²⁄₃₅", "1⁄2"};
+    bool ok = session && calc_action(calculator, "clear");
+    for (unsigned i = 0; ok && i < G_N_ELEMENTS(pending); ++i) {
+        calc_session_view_t saved = {0}, restored = {0};
+        calc_t *loaded = calc_new();
+        bool found = false;
+        ok = loaded && calc_display_set_input(display, pending[i]) && calc_display_capture_session(display, &saved) &&
+             calc_session_save(path, calculator, &saved) && calc_session_load(path, &loaded, &restored, &found) && found &&
+             calc_display_set_input(display, "unrelated") && calc_display_restore_session(display, loaded, &restored) &&
+             !strcmp(calc_display_input(display), pending[i]);
+        if (i == 2)
+            ok = fraction_entry_keys(display, "3", false) && !strcmp(calc_display_input(display), "1⅔") && ok;
+        calc_session_view_clear(&restored);
+        calc_session_view_clear(&saved);
+        calc_free(loaded);
+    }
+    if (session && file_exists(session)) ok = file_delete(session) && ok;
+    if (root) ok = file_remove_directory(root) && ok;
+    file_free(session);
+    file_free(root);
+    string_free(path);
+    string_free(temporary);
+    return ok;
+}
+
+static bool fraction_key_states(calc_display_t *display, calc_t *calculator)
+{
+    /* Stateful entry and cursor positions determine the next action; no parallel saved flag is needed. */
+    static const struct { const char *input, *caption; } cases[] = {
+        {"", "a/b"}, {"1", "a/b"}, {"¹⁄", "a/b"}, {"½", "a b/c"}, {"1²⁄", "a b/c"},
+        {"1⅔", "a b/c"}, {"1⅔+", "a/b"}, {"1⅔+2", "a/b"}, {"1⅔+²⁄", "a/b"},
+        {"1⅔+⅔", "a b/c"}, {"1¹²⁄₃₅", "a b/c"}, {"1/2", "a/b"}, {"-1⅔", "a b/c"},
+        {"1e-20", "a/b"}, {"(1⅔)", "a/b"}, {"1⁄2", "a b/c"},
+    };
+    GtkWidget *button = g_object_ref_sink(gtk_button_new_with_label("a/b"));
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(calc_display_editor(display)));
+    bool ok = true;
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        calc_display_set_infix(display, mode != 0);
+        for (unsigned i = 0; i < G_N_ELEMENTS(cases); ++i) {
+            ok = calc_display_set_input(display, cases[i].input) && ok;
+            calc_fraction_key_update(GTK_BUTTON(button), buffer, calc_display_editing(display), "Frac");
+            bool matches = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), cases[i].caption);
+            if (!matches) g_printerr("Fraction key for %s: wanted %s\n", cases[i].input, cases[i].caption);
+            ok = matches && ok;
+        }
+    }
+    ok = calc_display_set_input(display, "1⅔") && ok;
+    calc_fraction_key_update(GTK_BUTTON(button), buffer, true, "Frac");
+    PangoLayout *layout = gtk_label_get_layout(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(button))));
+    PangoRectangle whole, part;
+    pango_layout_index_to_pos(layout, 0, &whole);
+    pango_layout_index_to_pos(layout, 2, &part);
+    ok = part.height > 0 && whole.height > part.height && ok;
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buffer, &start, &end);
+    gtk_text_buffer_select_range(buffer, &end, &start);
+    calc_fraction_key_update(GTK_BUTTON(button), buffer, true, "Frac");
+    ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "a/b") && ok;
+    gtk_text_buffer_place_cursor(buffer, &end);
+    calc_fraction_key_update(GTK_BUTTON(button), buffer, true, "Frac");
+    ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "a b/c") && ok;
+    ok = calc_display_set_input(display, "½") && fraction_entry_keys(display, "~", false) && ok;
+    calc_fraction_key_update(GTK_BUTTON(button), buffer, true, "Frac");
+    ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "a/b") && ok;
+    ok = fraction_entry_keys(display, "2", false) && ok;
+    calc_fraction_key_update(GTK_BUTTON(button), buffer, true, "Frac");
+    ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "a b/c") && ok;
+    for (unsigned operation = 0; operation < 2; ++operation) {
+        ok = calc_action(calculator, "clear") && calc_set_mode(calculator, CALC_RPN) &&
+             (operation ? calc_apply(calculator, "square", "1⅔") : calc_enter(calculator, "1⅔")) && ok;
+        string_t *result = calc_result_text(calculator);
+        ok = result && calc_display_show_value(display, calculator, string_c_str(result), CALC_DECIMAL) && ok;
+        calc_fraction_key_update(GTK_BUTTON(button), buffer, calc_display_editing(display), "Frac");
+        ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "Frac") && ok;
+        calc_fraction_key_update(GTK_BUTTON(button), buffer, false, "Dec");
+        ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "Dec") && ok;
+        ok = calc_display_set_input(display, "1") && ok;
+        calc_fraction_key_update(GTK_BUTTON(button), buffer, calc_display_editing(display), "Frac");
+        ok = !g_strcmp0(gtk_button_get_label(GTK_BUTTON(button)), "a/b") && ok;
+        layout = gtk_label_get_layout(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(button))));
+        pango_layout_index_to_pos(layout, 0, &whole);
+        pango_layout_index_to_pos(layout, 2, &part);
+        ok = whole.height == part.height && ok;
+        string_free(result);
+    }
+    g_object_unref(button);
+    return ok;
+}
+
 static GtkWidget *answer_unit(GtkWidget *editor)
 {
     GtkWidget *scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
@@ -89,14 +291,21 @@ static bool answer_centred(GtkWidget *editor)
     GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
     GtkTextIter first, last;
     gtk_text_buffer_get_bounds(buffer, &first, &last);
-    GdkRectangle top, bottom, visible;
-    gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &first, &top);
-    gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &last, &bottom);
+    GdkRectangle bounds, visible;
+    gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &first, &bounds);
+    /* Inspect every displayed glyph: a fraction between ordinary digits can be taller than either endpoint. */
+    GtkTextIter at = first;
+    while (gtk_text_iter_compare(&at, &last) < 0) {
+        GdkRectangle glyph;
+        gtk_text_iter_forward_char(&at);
+        gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &at, &glyph);
+        gdk_rectangle_union(&bounds, &glyph, &bounds);
+    }
     gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(editor), &visible);
     int first_y, last_y;
-    gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(editor), GTK_TEXT_WINDOW_WIDGET, 0, top.y, NULL, &first_y);
+    gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(editor), GTK_TEXT_WINDOW_WIDGET, 0, bounds.y, NULL, &first_y);
     gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(editor), GTK_TEXT_WINDOW_WIDGET, 0,
-                                         bottom.y + bottom.height, NULL, &last_y);
+                                         bounds.y + bounds.height, NULL, &last_y);
     GtkWidget *pane = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
     graphene_point_t first_point = GRAPHENE_POINT_INIT(0, first_y), last_point = GRAPHENE_POINT_INIT(0, last_y);
     graphene_point_t first_in_pane = {0}, last_in_pane = {0};
@@ -106,8 +315,8 @@ static bool answer_centred(GtkWidget *editor)
     double wanted = gtk_widget_get_height(pane) / 2.0;
     graphene_rect_t editor_bounds;
     bool unpadded = gtk_widget_compute_bounds(editor, pane, &editor_bounds) &&
-                    fabs(editor_bounds.size.height - (bottom.y + bottom.height - top.y)) <= 1;
-    bool ok = coordinates && top.y >= visible.y && bottom.y + bottom.height <= visible.y + visible.height &&
+                    fabs(editor_bounds.size.height - bounds.height) <= 1;
+    bool ok = coordinates && bounds.y >= visible.y && bounds.y + bounds.height <= visible.y + visible.height &&
               fabs(centre - wanted) <= 2 && first_in_pane.y >= 0 &&
               last_in_pane.y <= gtk_widget_get_height(pane) &&
               unpadded &&
@@ -116,9 +325,102 @@ static bool answer_centred(GtkWidget *editor)
               gtk_text_view_get_bottom_margin(GTK_TEXT_VIEW(editor)) == 0;
     if (!ok) g_print("Answer centre: %g; pane centre: %g; first=%g; last=%g; pane height=%d; "
                      "text=%d..%d; viewport=%d..%d; unpadded=%d\n", centre, wanted, first_in_pane.y, last_in_pane.y,
-                     gtk_widget_get_height(pane), top.y, bottom.y + bottom.height, visible.y,
+                     gtk_widget_get_height(pane), bounds.y, bounds.y + bounds.height, visible.y,
                      visible.y + visible.height, unpadded);
     return ok;
+}
+
+static bool fraction_answers_visible(calc_display_t *display, calc_t *calculator)
+{
+    static const struct { const char *input, *answer; } cases[] = {
+        {"2/3", "⅔"}, {"5/6", "⅚"}, {"17/6", "2⅚"}, {"1/24024", "¹⁄₂₄₀₂₄"}, {"5/6+i/3", "⅚ + ⅓i"},
+        {"5/3", "1⅔"}, {"-17/6", "-2⅚"}, {"47/35", "1¹²⁄₃₅"}, {"5/3-17i/6", "1⅔ - 2⅚i"},
+    };
+    GtkWidget *root = calc_display_widget(display), *editor = calc_display_editor(display);
+    GtkWidget *pane = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
+    bool ok = true;
+    for (unsigned mode = 0; mode < 2u; ++mode) {
+        calc_display_set_infix(display, mode != 0u);
+        if (mode) calc_display_hide_stack(display);
+        else ok = calc_display_show_stack(display, calculator) && ok;
+        settle();
+        int height = gtk_widget_get_height(root), answer_height = gtk_widget_get_height(pane);
+        for (unsigned i = 0; i < G_N_ELEMENTS(cases); ++i) {
+            ok = calc_action(calculator, "clear") && calc_enter(calculator, cases[i].input) && ok;
+            string_t *fraction = calc_result_present(calculator, CALC_FRACTION);
+            ok = fraction && calc_display_show_value(display, calculator, string_c_str(fraction), CALC_FRACTION) && ok;
+            if (!mode) ok = calc_display_show_stack(display, calculator) && ok;
+            settle();
+            char *actual = buffer_text(editor);
+            bool visible = !strcmp(actual, cases[i].answer) && answer_centred(editor) &&
+                           gtk_widget_get_height(root) == height && gtk_widget_get_height(pane) == answer_height;
+            if (!visible) g_printerr("Fraction geometry in %s: %s\n", mode ? "Infix" : "RPN stack", actual);
+            ok = visible && ok;
+            if (mode) {
+                ok = calc_display_set_input(display, cases[i].answer) && ok;
+                settle();
+                GtkTextIter first, last;
+                GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+                gtk_text_buffer_get_bounds(buffer, &first, &last);
+                GdkRectangle top, bottom, viewport;
+                gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &first, &top);
+                gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &last, &bottom);
+                gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(editor), &viewport);
+                bool entry_visible = top.y >= viewport.y &&
+                                     bottom.y + bottom.height <= viewport.y + viewport.height &&
+                                     gtk_widget_get_height(root) == height &&
+                                     gtk_widget_get_height(pane) == answer_height;
+                if (!entry_visible) g_printerr("Editable Infix fraction is clipped: %s\n", cases[i].answer);
+                ok = entry_visible && ok;
+            }
+            g_free(actual);
+            string_free(fraction);
+        }
+    }
+    /* Exercise differing native glyph metrics without relying on the host's particular fallback font. */
+    ok = calc_action(calculator, "clear") && calc_enter(calculator, "17/6") && ok;
+    string_t *fraction = calc_result_present(calculator, CALC_FRACTION);
+    ok = fraction && calc_display_show_value(display, calculator, string_c_str(fraction), CALC_FRACTION) && ok;
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+    GtkTextTag *larger = gtk_text_buffer_create_tag(buffer, NULL, "scale", 1.5, NULL);
+    GtkTextIter first, last;
+    gtk_text_buffer_get_bounds(buffer, &first, &last);
+    gtk_text_buffer_apply_tag(buffer, larger, &first, &last);
+    gtk_widget_queue_resize(editor);
+    settle();
+    ok = answer_centred(editor) && ok;
+    gtk_text_buffer_remove_tag(buffer, larger, &first, &last);
+    gtk_text_tag_table_remove(gtk_text_buffer_get_tag_table(buffer), larger);
+    string_free(fraction);
+    return ok;
+}
+
+static bool fraction_typography(calc_display_t *display)
+{
+    calc_display_set_infix(display, true);
+    calc_display_hide_stack(display);
+    GtkTextView *editor = GTK_TEXT_VIEW(calc_display_editor(display));
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(editor);
+    bool ok = calc_display_set_input(display, "0");
+    settle();
+    GtkTextIter at;
+    GdkRectangle digit, whole, fraction, following;
+    gtk_text_buffer_get_start_iter(buffer, &at);
+    gtk_text_view_get_iter_location(editor, &at, &digit);
+    ok = calc_display_set_input(display, "1⅔") && calc_display_insert(display, "+2") && ok;
+    settle();
+    gtk_text_buffer_get_start_iter(buffer, &at);
+    gtk_text_view_get_iter_location(editor, &at, &whole);
+    gtk_text_iter_forward_char(&at);
+    gtk_text_view_get_iter_location(editor, &at, &fraction);
+    gtk_text_iter_forward_chars(&at, 2);
+    gtk_text_view_get_iter_location(editor, &at, &following);
+    /* A whole fraction must not be squeezed into a single monospace digit cell. Normal digits stay monospace. */
+    bool readable = fraction.width > digit.width && whole.width == digit.width && following.width == digit.width;
+    if (!readable)
+        g_printerr("Fraction typography: digit=%d; whole=%d; fraction=%d; following=%d\n",
+                   digit.width, whole.width, fraction.width, following.width);
+    return readable && !strcmp(calc_display_input(display), "1⅔+2") && ok;
 }
 
 static bool wheel_scroll(GtkWidget *root, GtkAdjustment *horizontal)
@@ -239,6 +541,55 @@ static bool answer_presentations(calc_display_t *display, calc_t *calculator)
         ok = !strcmp(text, cases[i].answer) && !strcmp(calc_display_text(display), cases[i].answer) &&
              calc_display_presentation(display) == cases[i].kind && calc_depth(calculator) == 3 && ok;
         g_free(text);
+    }
+    ok = calc_action(calculator, "clear") && calc_set_mode(calculator, CALC_RPN) &&
+         calc_enter(calculator, "1") && calc_enter(calculator, "17/6") && ok;
+    string_t *decimal = calc_result_text(calculator);
+    string_t *fraction = calc_result_present(calculator, CALC_FRACTION);
+    number_t before = calc_result(calculator);
+    ok = fraction && !strcmp(string_c_str(fraction), "2⅚") &&
+         calc_display_show_value(display, calculator, string_c_str(fraction), CALC_FRACTION) &&
+         calc_display_show_stack(display, calculator) && ok;
+    settle();
+    GtkGrid *values = calc_stack_grid_column(calc_display_stack_grid(display), CALC_STACK_VALUES);
+    GtkWidget *x = gtk_grid_get_child_at(values, 0, 3);
+    char *answer = buffer_text(editor);
+    number_t after = calc_result(calculator);
+    ok = x && decimal && !strcmp(gtk_label_get_text(GTK_LABEL(x)), string_c_str(decimal)) &&
+         !strcmp(answer, "2⅚") && num_eq(before, after) && calc_depth(calculator) == 2 && ok;
+    num_destroy(&after);
+    num_destroy(&before);
+    g_free(answer);
+    string_free(fraction);
+    string_free(decimal);
+    for (unsigned unit = CALC_RADIANS; unit <= CALC_DEGREES; ++unit) {
+        ok = calc_action(calculator, "clear") && calc_set_angle_mode(calculator, unit) &&
+             calc_enter(calculator, "1") && calc_enter(calculator, "⅔") && ok;
+        decimal = calc_result_text(calculator);
+        string_t *dms = calc_result_present(calculator, CALC_DMS);
+        before = calc_result(calculator);
+        bool converted = dms && (unit == CALC_DEGREES ? !strcmp(string_c_str(dms), "0°40′00″") :
+                                  string_starts_with(dms, "38°11′49.870831"));
+        ok = converted && calc_display_show_value(display, calculator, string_c_str(dms), CALC_DMS) &&
+             calc_display_show_stack(display, calculator) && ok;
+        settle();
+        values = calc_stack_grid_column(calc_display_stack_grid(display), CALC_STACK_VALUES);
+        x = gtk_grid_get_child_at(values, 0, 3);
+        answer = buffer_text(editor);
+        ok = x && decimal && !strcmp(gtk_label_get_text(GTK_LABEL(x)), string_c_str(decimal)) && dms &&
+             !strcmp(answer, string_c_str(dms)) && ok;
+        g_free(answer);
+        ok = decimal && calc_display_show_value(display, calculator, string_c_str(decimal), CALC_DECIMAL) && ok;
+        settle();
+        answer = buffer_text(editor);
+        after = calc_result(calculator);
+        ok = decimal && !strcmp(answer, string_c_str(decimal)) && num_eq(before, after) && num_is_exact(after) &&
+             calc_depth(calculator) == 2 && ok;
+        num_destroy(&after);
+        num_destroy(&before);
+        g_free(answer);
+        string_free(dms);
+        string_free(decimal);
     }
     return calc_set_angle_mode(calculator, CALC_RADIANS) && ok;
 }
@@ -599,6 +950,16 @@ int main(int argc, char **argv)
                "Exact sin(pi) is shown as 0.0 in both X and Ans without changing its native exact value") && ok;
     num_destroy(&value);
     g_free(text);
+    ok = check(fraction_answers_visible(display, calculator),
+               "Ordinary and mixed fractions fit editable Infix and centred answers, including larger glyph metrics") && ok;
+    ok = check(fraction_typography(display),
+               "Fractions have readable proportional glyphs while whole parts and subsequent digits retain their normal font") && ok;
+    ok = check(fraction_entry_cases(display, calculator),
+               "Fraction keys retain exact ordinary and mixed operands through typing, backspace, cursor edits and mode changes") && ok;
+    ok = check(fraction_entry_session(display, calculator),
+               "Complete and unfinished fraction fields survive transactional session recovery without numeric conversion") && ok;
+    ok = check(fraction_key_states(display, calculator),
+               "The mixed-number key follows entry, cursor edits and Backspace; commits reset it and retain Frac/Dec answers") && ok;
 done:
     gtk_window_destroy(GTK_WINDOW(window));
     calc_display_free(display);

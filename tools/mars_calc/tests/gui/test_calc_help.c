@@ -137,9 +137,8 @@ static bool labels_unselected(GtkWidget *widget)
     return true;
 }
 
-static bool start_sequence(GtkWidget *start, unsigned section, const char *const *keys, unsigned count)
+static bool topic_sequence(GtkWidget *body, unsigned section, const char *const *keys, unsigned count)
 {
-    GtkWidget *body = find_name(start, "marscalc-help-start");
     GtkWidget *block = body ? gtk_widget_get_first_child(body) : NULL;
     for (unsigned i = 0; block && i < section; ++i) block = gtk_widget_get_next_sibling(block);
     GtkWidget *flow = block ? gtk_widget_get_first_child(block) : NULL;
@@ -150,6 +149,11 @@ static bool start_sequence(GtkWidget *start, unsigned section, const char *const
         if (!GTK_IS_LABEL(label) || g_strcmp0(gtk_label_get_text(GTK_LABEL(label)), keys[i])) return false;
     }
     return gtk_flow_box_get_child_at_index(GTK_FLOW_BOX(flow), (int)count) == NULL;
+}
+
+static bool start_sequence(GtkWidget *start, unsigned section, const char *const *keys, unsigned count)
+{
+    return topic_sequence(find_name(start, "marscalc-help-start"), section, keys, count);
 }
 
 static bool control_rows_fit(GtkWidget *widget, unsigned *rows)
@@ -758,8 +762,28 @@ int main(int argc, char **argv)
                    "Infix Getting started shows expression order and its equals key") && ok;
         GtkWidget *rpn_page = gtk_stack_get_child_by_name(GTK_STACK(pages), "entry");
         GtkWidget *representations = gtk_stack_get_child_by_name(GTK_STACK(pages), "representations");
+        static const char *const fraction_infix_keys[] = {
+            "AC", "1", "a/b", "2", "+", "1", "a/b", "3", "=", "Frac", "×", "6", "="
+        };
+        static const char *const mixed_infix_keys[] = {"AC", "1", "a/b", "2", "a b/c", "3", "=", "Frac"};
+        static const char *const mixed_infix_calculation[] = {
+            "AC", "1", "a/b", "2", "a b/c", "3", "+", "2", "a/b", "1", "a b/c", "3", "="
+        };
+        ok = check(has_text(representations, "Entering a fraction") &&
+                   has_text(representations, "Infix fraction calculation: 1/2 + 1/3 = 5/6") &&
+                   has_text(representations, "Mixed numbers in Infix: one and two thirds") &&
+                   has_text(representations, "1⅔") && !has_text(representations, "RPN fraction calculation") &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 1,
+                                  fraction_infix_keys, G_N_ELEMENTS(fraction_infix_keys)) &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 2,
+                                  mixed_infix_keys, G_N_ELEMENTS(mixed_infix_keys)) &&
+                   has_text(representations, "Calculate with mixed fractions: 1⅔ + 2⅓ = 4") &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 3,
+                                  mixed_infix_calculation, G_N_ELEMENTS(mixed_infix_calculation)),
+                   "Infix Help illustrates fraction entry, exact arithmetic, continuation and mixed numbers") && ok;
         ok = check(has_text(representations, "Infix example — select DEG first.") &&
                    has_text(representations, "36.45345524° = 36°27′12.438864″") &&
+                   has_text(representations, "0°40′00″") && has_text(representations, "38°11′49.870831″") &&
                    !has_text(representations, "RPN example — select RAD first."),
                    "Infix DMS help shows a decimal-degree keypad example with its six-place seconds") && ok;
         ok = check(has_text(rpn_page, "A function always takes input that follows it") &&
@@ -778,8 +802,27 @@ int main(int argc, char **argv)
         ok = check(mentions_stack(GTK_WIDGET(guide)), "RPN retains its stack-specific help and search text") && ok;
         ok = check(has_text(representations, "RPN example — select RAD first.") &&
                    has_text(representations, "π/6 radians = 30°00′00″") &&
+                   has_text(representations, "0°40′00″") && has_text(representations, "38°11′49.870831″") &&
                    !has_text(representations, "Infix example — select DEG first."),
                    "RPN DMS help shows native π divided by six and explains restoring decimal radians") && ok;
+        static const char *const fraction_rpn_keys[] = {
+            "AC", "1", "a/b", "2", "Enter↑", "1", "a/b", "3", "+", "Frac", "6", "×"
+        };
+        static const char *const mixed_rpn_keys[] = {"AC", "1", "a/b", "2", "a b/c", "3", "Enter↑", "Frac"};
+        static const char *const mixed_rpn_calculation[] = {
+            "AC", "1", "a/b", "2", "a b/c", "3", "Enter↑", "2", "a/b", "1", "a b/c", "3", "+"
+        };
+        ok = check(has_text(representations, "RPN fraction calculation: 1/2 + 1/3 = 5/6") &&
+                   has_text(representations, "Mixed numbers in RPN: one and two thirds") &&
+                   !has_text(representations, "Infix fraction calculation") &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 1,
+                                  fraction_rpn_keys, G_N_ELEMENTS(fraction_rpn_keys)) &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 2,
+                                  mixed_rpn_keys, G_N_ELEMENTS(mixed_rpn_keys)) &&
+                   has_text(representations, "Calculate with mixed fractions: 1⅔ + 2⅓ = 4") &&
+                   topic_sequence(find_name(representations, "marscalc-help-representations"), 3,
+                                  mixed_rpn_calculation, G_N_ELEMENTS(mixed_rpn_calculation)),
+                   "RPN Help illustrates two fractional operands, Enter, addition and subsequent multiplication") && ok;
         ok = check(shortcut_mode_text(gtk_stack_get_child_by_name(GTK_STACK(pages), "shortcuts"), true),
                    "Switching to RPN replaces insertion shortcuts with immediate operations and operand entry") && ok;
         ok = check(!g_strcmp0(gtk_stack_page_get_title(gtk_stack_get_page(GTK_STACK(pages), rpn_page)),
@@ -904,6 +947,13 @@ int main(int argc, char **argv)
         settle();
         ok = check(gtk_stack_page_get_visible(gtk_stack_get_page(GTK_STACK(pages), start)),
                    "Help search includes captions shown by its native control illustrations") && ok;
+        gtk_editable_set_text(GTK_EDITABLE(search), "mixed fractions");
+        settle();
+        ok = check(!g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(pages)), "representations") &&
+                   gtk_stack_page_get_visible(gtk_stack_get_page(GTK_STACK(pages), representations)) &&
+                   has_text(representations, "Mixed fractions combine a whole number and a proper fraction") &&
+                   has_text(representations, "Calculate with mixed fractions: 1⅔ + 2⅓ = 4"),
+                   "Searching mixed fractions finds offline entry and calculation instructions") && ok;
         gtk_editable_set_text(GTK_EDITABLE(search), "INVEI");
         settle();
         rows = 0;

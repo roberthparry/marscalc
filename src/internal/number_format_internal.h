@@ -39,18 +39,20 @@ string_t *numi_format_value_text(number_t value, char presentation, int precisio
 bool numi_format_borrow_parts(number_t value, number_t *real, number_t *imaginary);
 
 /**
- * @brief Present a convincing rational approximation without changing an inexact real operand.
- * @param value Borrowed finite, inexact real; never retained, mutated or destroyed.
+ * @brief Present an exact rational or a convincing rational approximation without changing the operand.
+ * @param value Borrowed finite real; never retained, mutated or destroyed.
  * @param precision Selected binary precision from 53 to 262144; agreement uses this full precision.
  * @param digits Selected significant decimal digits, from 17 to 78914, used to recognise terminal repetition.
+ * @param mixed True to render improper fractions as a signed whole part followed by a proper Unicode fraction.
  * @return Owned native fraction text, released with string_free(), or NULL when no convincing bounded fraction
  * is available, the input is unsuitable, allocation fails or the current computation is stopped.
- * @note Reduced denominators have at most floor(2*digits/3) digits. Large terminating-decimal denominators
+ * @note Exact operands are rendered without a denominator-size limit or rounding. For inexact inputs,
+ * reduced denominators have at most floor(2*digits/3) digits. Large terminating-decimal denominators
  * containing both factors two and five are rejected from 10000 upwards. Continued fractions require a strong
  * error margin; repeated groups must reach the selected digit
  * boundary and still pass the full-precision agreement check. Scratch state is local, the caller's numeric
  * precision is preserved, and computation checkpoints bound the search to 8192 continued-fraction terms.
  */
-string_t *numi_format_fraction_approximation(number_t value, unsigned precision, unsigned digits);
+string_t *numi_format_fraction_text(number_t value, unsigned precision, unsigned digits, bool mixed);
 
 #endif

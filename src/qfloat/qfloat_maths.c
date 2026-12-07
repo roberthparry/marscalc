@@ -1165,6 +1165,14 @@ qfloat_t qf_lgammainv(qfloat_t y)
     return num_to_qfloat(value);
 }
 
+/* Evaluate the decreasing positive log-gamma inverse through the native scalar solver. */
+qfloat_t qf_lgammainv_m1(qfloat_t y)
+{
+    NUM_SCOPE(scope);
+    number_t value = num_lgammainv_m1(num_as_inexact_real_prec(num_create_from_qfloat(y), 106));
+    return num_to_qfloat(value);
+}
+
 /* digamma */
 static const qfloat_t QF_DIGAMMA_C[] = {
     {-1.90285404176089613e-02, 5.77950654326901646e-19},  {4.91415393029387138e-01, -1.00314059023864708e-17},
@@ -2038,10 +2046,9 @@ qfloat_t qfi_zetap_difference_at_one(qfloat_t a)
 
 static const qfloat_t QF_GAMMA_MIN_VAL = {0.885603194410888700278815900582588, 0.0};
 
-/* Invert gamma with the established positive-argument root selection. */
+/* Invert gamma consistently on its increasing positive branch. */
 qfloat_t qf_gammainv(qfloat_t y)
 {
-    qfloat_t one = QF_ONE;
     qfloat_t logy = qf_log(y);
 
     /* Non-positive targets are outside the selected positive-argument inverse. */
@@ -2054,14 +2061,10 @@ qfloat_t qf_gammainv(qfloat_t y)
 
     qfloat_t x;
 
-    /* On the positive axis gamma decreases to its minimum at x_min ≈ 1.461632, then increases.
-       The existing selection uses the smaller positive root for Gamma_min <= y <= 1,
-       and the larger positive root for y > 1. At y = 1 the two positive roots are 1 and 2;
-       this implementation selects 1. Negative-argument branches are separate. */
-
-    if (qf_le(y, one)) {
-        /* Gamma_min <= y <= 1: start the smaller positive root in [1, x_min]. */
-        x = one; /* perfect starting point for Γ(x)=1 */
+    if (qf_eq(y, QF_ONE))
+        return QF_TWO;
+    if (qf_lt(y, QF_ONE)) {
+        x = QF_ONE_AND_HALF;
     } else {
         /* For larger y, invert the leading Stirling shape
            x (log x - 1) ~= log(y), which gives
@@ -2110,6 +2113,14 @@ qfloat_t qf_gammainv(qfloat_t y)
     }
 
     return x;
+}
+
+/* Evaluate the decreasing positive gamma inverse through the native scalar solver. */
+qfloat_t qf_gammainv_m1(qfloat_t y)
+{
+    NUM_SCOPE(scope);
+    number_t value = num_gammainv_m1(num_as_inexact_real_prec(num_create_from_qfloat(y), 106));
+    return num_to_qfloat(value);
 }
 
 /* Lambert W: solve W * exp(W) = x.  W0: principal branch, Wm1: lower branch */

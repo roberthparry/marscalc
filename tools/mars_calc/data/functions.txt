@@ -98,6 +98,9 @@ gammainc_p|Gamma and beta|2|2|2|num_gammainc_P|gammainc_p(s, x)|0|Regularised lo
 gammainc_q|Gamma and beta|2|2|2|num_gammainc_Q|gammainc_q(s, x)|0|Regularised upper incomplete gamma Q(s, x).
 gammainc_upper|Gamma and beta|2|2|2|num_gammainc_upper|gammainc_upper(s, x)|0|Upper incomplete gamma Γ(s, x).
 gammainv|Gamma and beta|1|1|1|num_gammainv|gammainv(x)|0|Selected inverse gamma on its increasing real branch.
+gammainv_m1|Gamma and beta|1|1|1|num_gammainv_m1|gammainv_m1(y)|0|Inverse gamma on its decreasing positive branch.
+Γ₋₁⁻¹|Gamma and beta|1|1|1|num_gammainv_m1|Γ₋₁⁻¹(y)|0|Inverse gamma on its decreasing positive branch.
+Γ₀⁻¹|Gamma and beta|1|1|1|num_gammainv|gammainv(y)|0|Inverse gamma on its increasing positive branch.
 gamma|Gamma and beta|1|1|1|num_gamma|gamma(x)|0|Gamma Γ(x); Γ(n)=(n−1)! for positive integers n.
 gcd|Integer and bit operations|2|2|2|num_gcd|gcd(x, y)|0|Greatest common divisor of two integers.
 hacovercos|Trigonometric|1|1|1|num_hacovercos|hacovercos(x)|18|Half coversed cosine of an angle.
@@ -131,6 +134,9 @@ ldexp|Arithmetic|2|2|2|calc_ldexp|ldexp(x, exponent2)|0|Multiply x by 2 raised t
 legendre_chi|Zeta and polylogarithms|2|2|2|num_legendre_chi|legendre_chi(order, x)|0|Legendre chi function of the given order.
 lerch_phi|Zeta and polylogarithms|3|3|3|num_lerch_phi|lerch_phi(z, s, a)|0|Lerch transcendent Φ(z, s, a).
 lgammainv|Gamma and beta|1|1|1|num_lgammainv|lgammainv(y)|0|Selected inverse log-gamma on its increasing real branch.
+lgammainv_m1|Gamma and beta|1|1|1|num_lgammainv_m1|lgammainv_m1(y)|0|Inverse log gamma on its decreasing positive branch; solves lnΓ(x)=y.
+lnΓ₋₁⁻¹|Gamma and beta|1|1|1|num_lgammainv_m1|lnΓ₋₁⁻¹(y)|0|Inverse log gamma on its decreasing positive branch; solves lnΓ(x)=y.
+lnΓ₀⁻¹|Gamma and beta|1|1|1|num_lgammainv|lgammainv(y)|0|Inverse log gamma on its increasing positive branch.
 lgamma|Gamma and beta|1|1|1|num_lgamma|lgamma(x)|0|Logarithm of gamma.
 lg|Exponential and logarithmic|1|1|1|num_log10|lg(x)|0|Base-ten logarithm; accepts real and complex values.
 li|Exponential and logarithmic|1|1|1|num_Li|li(x)|0|Logarithmic integral Li(x).

@@ -31,8 +31,9 @@ and the expanded scientific keypad. Click the screenshot to inspect the original
 | 26.04 LTS | [Ubuntu 26.04 package](https://github.com/roberthparry/marscalc/releases/download/v0.1.0/marscalc_0.1.0-1.ubuntu26.04_amd64.deb) | `sudo apt install --reinstall ./marscalc_0.1.0-1.ubuntu26.04_amd64.deb` |
 
 The `--reinstall` option also replaces an older build of this pre-release with the
-same package version. The refreshed installers fix mouse-wheel scrolling across
-the stack on Ubuntu 24.04.
+same package version. The refreshed installers include both positive gamma inverse
+branches, improved inverse-function performance and full-precision complex gamma
+calculations. Mouse-wheel scrolling works throughout the stack on Ubuntu 24.04.
 
 After installation, open **Mars Desktop Calculator** from your applications
 menu, or run `marscalc` in a terminal. The calculator window opens; you can pin
@@ -55,6 +56,9 @@ the [release downloads](https://github.com/roberthparry/marscalc/releases/tag/v0
 - **Real and complex arithmetic:** exact integers and rational fractions,
   multiprecision floating-point values, named constants and scientific functions,
   including gamma, beta, zeta and Lambert W.
+- **Fraction and mixed-number entry:** use a/b or Ctrl+/; `2 a/b 3` enters ⅔,
+  and `1 a/b 2 a b/c 3` enters 1⅔. The key changes to a b/c during entry;
+  finish with Enter, = or the next operator. Offline Help shows both key captions.
 - **Decimal, fraction, percentage and angle views:** Frac can recognise suitable
   rational approximations; the angle button displays degrees, minutes and seconds.
   Ordinary trigonometric functions support DEG and RAD modes.

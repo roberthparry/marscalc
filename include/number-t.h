@@ -8,6 +8,7 @@
  * and textual presentation across its supported numeric representations. Special-function inverses use explicit
  * monotone real branches and checked complex continuation. Uniform random real construction fills every bit of
  * the current default precision directly, without passing through a fixed-precision representation.
+ * Gamma and log gamma include indexed increasing and decreasing positive inverse branches.
  * Selected inverse functions support up to 32768 requested bits; non-real targets follow a checked straight
  * continuation from their real inverse germ. Invalid real domains and unresolved continuation produce NaN.
  * Sexagesimal angle output preserves multiprecision values and rounds carries before displaying degrees,
@@ -1062,6 +1063,15 @@ number_t num_lgamma(const number_t number);
  * NaN denotes a domain, convergence, work-limit or cancellation failure; inputs and global precision are unchanged.
  */
 number_t num_lgammainv(number_t y);
+
+/**
+ * @brief Invert log gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Borrowed target value; real y must be at least log Gamma(x_min).
+ * @return Owned result; release with num_destroy(). NaN denotes a domain, convergence, work-limit or cancellation failure.
+ * The selected real branch defines the complex continuation; the input and global precision are unchanged.
+ */
+number_t num_lgammainv_m1(number_t y);
+
 number_t num_digamma(const number_t number);
 
 /**
@@ -1472,7 +1482,22 @@ number_t num_bessel_Y(const number_t order, const number_t argument);
  * use an enclosing NUM_SCOPE. Inputs are not consumed or modified.
  */
 number_t num_lommel_S(const number_t mu, const number_t nu, const number_t argument);
+/**
+ * @brief Invert gamma on its increasing positive branch, Γ₀⁻¹.
+ * @param number Borrowed target y, retained unchanged; real targets must be at least gamma's positive minimum.
+ * @return Owned root x at or above the positive digamma zero; num_gammainv(1) is 2. Release with num_destroy().
+ * Non-real targets follow the checked complex continuation. Invalid domains or failed convergence return NaN.
+ * Use num_gammainv_m1() for the smaller positive root.
+ */
 number_t num_gammainv(const number_t number);
+
+/**
+ * @brief Invert gamma on its decreasing positive branch, returning 0 < x <= x_min.
+ * @param y Borrowed target value; real y must be at least Gamma(x_min).
+ * @return Owned result; release with num_destroy(). NaN denotes a domain, convergence, work-limit or cancellation failure.
+ * The selected real branch defines the complex continuation; the input and global precision are unchanged.
+ */
+number_t num_gammainv_m1(number_t y);
 /**
  * @brief Evaluate the Gaussian error function without reducing multiprecision inputs to double.
  * @param number Real or complex argument, retained by the caller.

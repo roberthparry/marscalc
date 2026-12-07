@@ -17,6 +17,8 @@
 #include "mars_precision.h"
 #include "calc_preferences.h"
 #include "calc_session.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_fraction_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
@@ -197,12 +199,17 @@ static void calc_presentation_labels_changed(GtkTextBuffer *buffer, gpointer dat
                                     "Display the value as a percentage without changing the stored number");
     }
     if (window->fraction) {
-        bool entry = calc_display_editing(window->display);
-        gtk_button_set_label(GTK_BUTTON(window->fraction), entry ? "a/b" : labels[view].fraction);
-        gtk_widget_set_tooltip_text(window->fraction, entry ? "Enter numerator, a/b, denominator (Ctrl+/)" :
-                                    view == CALC_FRACTION ? "Restore decimal display" :
-                                    "Show exact or convincing approximate fractions");
+        GtkTextBuffer *entry = gtk_text_view_get_buffer(GTK_TEXT_VIEW(calc_display_editor(window->display)));
+        calc_fraction_key_update(GTK_BUTTON(window->fraction), entry, calc_display_editing(window->display),
+                                 labels[view].fraction);
     }
+}
+
+static void calc_fraction_cursor_changed(GtkTextBuffer *buffer, GtkTextIter *location, GtkTextMark *mark, gpointer data)
+{
+    (void)location;
+    if (mark == gtk_text_buffer_get_insert(buffer) || mark == gtk_text_buffer_get_selection_bound(buffer))
+        calc_presentation_labels_changed(buffer, data);
 }
 
 static void calc_window_refresh(calc_window_t *window)
@@ -3290,6 +3297,8 @@ static void calc_activate(GtkApplication *application, gpointer data)
     g_signal_connect(window->dms, "clicked", G_CALLBACK(calc_dms_clicked), window);
     g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(calc_display_editor(window->display))), "changed",
                      G_CALLBACK(calc_presentation_labels_changed), window);
+    g_signal_connect(gtk_text_view_get_buffer(GTK_TEXT_VIEW(calc_display_editor(window->display))), "mark-set",
+                     G_CALLBACK(calc_fraction_cursor_changed), window);
     g_signal_connect(settings.popover, "closed", G_CALLBACK(calc_settings_closed), window);
     g_signal_connect(window->stack_toggle, "toggled", G_CALLBACK(calc_stack_changed), window);
     g_signal_connect(window->skin, "notify::selected", G_CALLBACK(calc_skin_changed), window);

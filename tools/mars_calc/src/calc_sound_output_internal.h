@@ -13,8 +13,8 @@
 #ifndef MARS_CALC_SOUND_OUTPUT_INTERNAL_H
 #define MARS_CALC_SOUND_OUTPUT_INTERNAL_H
 
-#include <glib.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief Owned main-thread audio stream state; release with calc_sound_output_free(). */

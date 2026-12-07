@@ -363,7 +363,10 @@ static bool installed(const char *distribution, const char *version, const char 
         {"2+3*4", "14"}, {"sin(pi)", "0.0"}, {"cos(0)", "1.0"}, {"(2+3i)^2", "-5 + 12i"},
         {"gamma(5)", "24.0"}, {"5!", "120"}, {"zetainv(zeta(2))", "2.0"},
         {"xexp(lambert_wm1(5.0))", "5.0"}, {"xexp(lambert_w0(-2))", "-2.0"},
-        {"xexp(lambert_wn(2,5.0))", "5.0"}
+        {"xexp(lambert_wn(2,5.0))", "5.0"},
+        {"gammainv(1)", "2.0"}, {"gammainv_m1(1)", "1.0"},
+        {"lgammainv(0)", "2.0"}, {"lgammainv_m1(0)", "1.0"},
+        {"gammainv_m1(gamma(0.5))", "0.5"}
     };
     for (size_t i = 0; ok && i < sizeof evaluations / sizeof *evaluations; ++i) {
         const char *log = retain(fmt_string("{prefix}-evaluation-{i}.log", FMT(prefix), FMT(i)));
@@ -421,6 +424,16 @@ static bool documents(const release_state_t *state)
         "multiprecision real/complex arithmetic and fourteen shared skins. Exact values,\n"
         "fractions, percentage and DMS views, symbolic constants, saved sessions,\n"
         "precision replay, Undo/Redo and interactive offline Help are included.\n\n"
+        "This refresh adds gammainv_m1 and lgammainv_m1, the decreasing positive\n"
+        "inverse branches of gamma and log gamma, alongside their increasing\n"
+        "branches. The Gamma and beta function menu and Help describe their domains.\n"
+        "Real inverse calculations are faster, and complex gamma calculations retain\n"
+        "the selected numerical precision.\n\n"
+        "The a/b key and Ctrl+/ enter exact fractions and mixed numbers: 2, a/b, 3\n"
+        "shows ⅔; 1, a/b, 2, a b/c, 3 shows 1⅔. The key changes to a b/c while\n"
+        "entering a mixed fraction, then returns to Frac for a completed answer.\n"
+        "Enter, equals or an operator completes entry. Help illustrates the changing\n"
+        "key and worked fraction calculations in both entry modes.\n\n"
         "This refreshed build fixes complex Lambert W precision: W0, W-1 and numbered\n"
         "branches retain the selected arbitrary precision. At 105 digits, the sequence\n"
         "5 -> W-1 -> x*exp(x) now displays 5.0. Fresh installations open with the Saturn\n"
@@ -454,6 +467,8 @@ static bool documents(const release_state_t *state)
         "* Installed copyright notices match the exported source notice.\n"
         "* Arithmetic, exact trigonometry, complex power, gamma/factorial, inverse-zeta\n"
         "  and complex Lambert W round-trip checks in both installed packages.\n"
+        "* Both installed packages verify increasing and decreasing gamma/log-gamma\n"
+        "  inverse branches and the decreasing gamma branch's round trip.\n"
         "* Both installed production executables pass the fourteen-skin GUI smoke workflow.\n"
         "* No missing runtime library or dependency on full libmars, SQLCipher or curl.\n"
         "* Lintian audits of both installers and verification of final attachment checksums.\n\n"
