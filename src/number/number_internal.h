@@ -783,6 +783,23 @@ extern size_t number_default_precision_bits;
 
 number_t *number_wrap_complex(complex_t *value);
 number_t number_take_mpz(number_mpz_t *value);
+
+/**
+ * @brief Copy an integral numerical input into an initialised exact integer.
+ * @param number Borrowed real input, never modified or retained.
+ * @param out Initialised caller-owned GMP integer, written on success.
+ * @return true for supported exact integral values; false for invalid, inexact, non-real or fractional inputs.
+ * The caller clears out with mpz_clear(). Independent inputs/outputs may be used concurrently.
+ */
+bool number_get_exact_integer_mpz(number_t number, mpz_t out);
+
+/**
+ * @brief Capture an independently owned copy of a native exact integer.
+ * @param value Borrowed initialised GMP integer; not modified or retained.
+ * @return Owned exact number, or NaN on allocation failure; release with num_destroy().
+ * The input may be cleared immediately afterwards. Independent calls are reentrant.
+ */
+number_t number_from_mpz_value(mpz_srcptr value);
 number_t number_take_mpq(number_mpq_t *value);
 number_t number_take_mpfr(number_mpfr_t *value);
 number_t number_complex_component_from_number(const number_t *value, size_t precision_bits);

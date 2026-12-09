@@ -6,6 +6,8 @@
  * geometry is published as an X11 property, allowing another test process to click the rendered precision
  * controls without assuming font metrics, decoration margins or a particular GTK release. This observer
  * is linked only into the fixture executable; the distributed calculator contains no observation code.
+ * Completed application activations are also published so remote-launch checks can wait for GTK to handle
+ * activation before sending a close request to the existing window.
  */
 #include <X11/Xatom.h>
 #include <gdk/x11/gdkx.h>
@@ -16,6 +18,15 @@
 
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_application_internal.h"
+
+static unsigned long completed_activations;
+
+static void application_activated(GtkApplication *application, gpointer data)
+{
+    (void)application;
+    (void)data;
+    ++completed_activations;
+}
 
 static unsigned mapped_keys(GtkWidget *widget)
 {
@@ -89,6 +100,14 @@ static gboolean publish_positions(gpointer unused)
             Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
             G_GNUC_END_IGNORE_DEPRECATIONS
             unsigned long keys = mapped_keys(GTK_WIDGET(window));
+            GtkApplication *application = gtk_window_get_application(window);
+            if (application && !g_object_get_data(G_OBJECT(application), "calc-test-activation-observer")) {
+                g_signal_connect_after(application, "activate", G_CALLBACK(application_activated), NULL);
+                g_object_set_data(G_OBJECT(application), "calc-test-activation-observer", GINT_TO_POINTER(1));
+            }
+            Atom activations = XInternAtom(display, "_MARS_CALC_TEST_COMPLETED_ACTIVATIONS", false);
+            XChangeProperty(display, xid, activations, XA_CARDINAL, 32, PropModeReplace,
+                            (const unsigned char *)&completed_activations, 1);
             Atom key_count = XInternAtom(display, "_MARS_CALC_TEST_VISIBLE_KEYS", false);
             XChangeProperty(display, xid, key_count, XA_CARDINAL, 32, PropModeReplace,
                             (const unsigned char *)&keys, 1);

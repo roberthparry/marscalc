@@ -8,7 +8,8 @@
  * in either direction while thumb dragging remains native; above-range custom precision is adopted explicitly.
  * A resize, normal close and independent relaunch verify that window dimensions survive between launches.
  * Skin changes must notify desktop caches while preserving the launcher's icon identity and running-state association.
- * A separate private D-Bus session verifies that repeat launches share one desktop process and window.
+ * A separate private D-Bus session verifies that repeat launches share one desktop process and window,
+ * waiting for the remote activation to finish before checking normal window shutdown.
  * The Make target owns temporary preferences; this fixture owns its calculator child processes. No user
  * settings or test database are read or written. XTEST is loaded dynamically so ordinary calculator builds and
  * controller tests need neither the XTEST library nor its development headers.
@@ -665,6 +666,31 @@ static bool session_reopen(Display *display, const char *executable)
     return ok;
 }
 
+static bool wait_activation(Display *display, Window window, unsigned long minimum, unsigned long *observed)
+{
+    Atom property = XInternAtom(display, "_MARS_CALC_TEST_COMPLETED_ACTIVATIONS", false);
+    for (unsigned attempt = 0; attempt < 500; ++attempt) {
+        Atom type = None;
+        int format = 0;
+        unsigned long count = 0, remaining = 0;
+        unsigned char *bytes = NULL;
+        bool ready = XGetWindowProperty(display, window, property, 0, 1, false, XA_CARDINAL,
+                                        &type, &format, &count, &remaining, &bytes) == Success &&
+                     type == XA_CARDINAL && format == 32 && count == 1 && !remaining;
+        if (ready) {
+            *observed = *(const unsigned long *)bytes;
+            ready = *observed >= minimum;
+        }
+        if (bytes)
+            XFree(bytes);
+        if (ready)
+            return true;
+        usleep(10000);
+    }
+    fprintf(stderr, "Calculator activation did not complete before the window-close check.\n");
+    return false;
+}
+
 static bool single_instance(Display *display, const char *executable)
 {
     pid_t primary = fork();
@@ -676,7 +702,8 @@ static bool single_instance(Display *display, const char *executable)
         return false;
     XWindowAttributes geometry = {0};
     Window window = wait_window(display, &geometry);
-    bool ok = window != 0;
+    unsigned long before = 0, after = 0;
+    bool ok = window && wait_activation(display, window, 0, &before);
     pid_t remote = ok ? fork() : -1;
     if (!remote) {
         execl(executable, executable, (char *)NULL);
@@ -696,6 +723,8 @@ static bool single_instance(Display *display, const char *executable)
         waitpid(remote, &status, 0);
     }
     ok = exited && WIFEXITED(status) && !WEXITSTATUS(status) && waitpid(primary, NULL, WNOHANG) == 0 && ok;
+    /* A remote process can exit before its queued activate signal is handled by the primary application. */
+    ok = ok && wait_activation(display, window, before + 1, &after);
     Window root, parent, *children = NULL;
     unsigned count = 0, calculators = 0;
     XQueryTree(display, DefaultRootWindow(display), &root, &parent, &children, &count);
@@ -710,7 +739,9 @@ static bool single_instance(Display *display, const char *executable)
         XFree(children);
     ok = calculators == 1 && ok;
     printf("Repeated desktop launch: %s (remote exits; one calculator window remains)\n", ok ? "passed" : "failed");
-    return close_calculator(display, window, primary) && ok;
+    bool closed = close_calculator(display, window, primary);
+    printf("Primary closes after activation: %s\n", closed ? "passed" : "failed");
+    return closed && ok;
 }
 
 /* Check actual popup mapping and resize persistence, closing only the fixture's own calculator windows. */

@@ -301,9 +301,24 @@ size_t fmt_mask_precision(const fmt_options_t *options)
                 section = &resolved;
             }
             unsigned digits = section->whole + section->fractional;
+            if (!section->date && section->slash != SIZE_MAX) {
+                size_t at = section->slash + 1u, end = section->first + section->count;
+                unsigned denominator = 0u;
+                while (at < end && options->mask->tokens[at].kind == FX_DIGIT) {
+                    ++denominator;
+                    ++at;
+                }
+                if (denominator > 10000u) {
+                    fmt_error_set(NULL, FMT_ERROR_RANGE, SIZE_MAX, SIZE_MAX,
+                                  "fraction mask exceeds 10000 denominator places");
+                    return 0u;
+                }
+                if (2u * denominator > digits)
+                    digits = 2u * denominator;
+            }
             if (digits > precision)
                 precision = digits;
         }
     }
-    return precision > 10000u ? 10064u : (size_t)precision + 64u;
+    return (size_t)precision + 64u;
 }

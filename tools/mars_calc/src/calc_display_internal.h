@@ -28,6 +28,16 @@
 typedef struct _calc_display_t calc_display_t;
 
 /**
+ * @brief Parent a control within the answer area, independently of the register pane.
+ * @param display Borrowed live display; NULL is ignored.
+ * @param control Unparented widget transferred to the display's answer overlay; NULL is ignored.
+ * @return Nothing; valid controls become children of the display's widget tree.
+ * The control's native alignments determine placement within Ans. It does not contribute to display
+ * measurement. The display's widget tree releases it. Call only on the GTK main thread; no reference is returned.
+ */
+void calc_display_add_answer_control(calc_display_t *display, GtkWidget *control);
+
+/**
  * @brief Capture the underlying entry or answer view without serialising an error or stack transcript as input.
  * @param display Borrowed display, accessed on the GTK main thread.
  * @param view Required zero-initialised output; receives an owned input string released by calc_session_view_clear().

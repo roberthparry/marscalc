@@ -4,7 +4,8 @@
  *
  * Shares immutable section and token metadata between the format module's number and calendar renderers,
  * with allocation-free colour resolution for the custom-code compiler.
- * Type-owning adapters use the public coefficient and civil-component APIs in format-t.h instead.
+ * Type-owning adapters use the public coefficient and civil-component APIs in format-t.h or the controlled
+ * exact-rational facade in src/internal/format_rational_internal.h instead.
  */
 #ifndef MARS_FORMAT_MASK_INTERNAL_H
 #define MARS_FORMAT_MASK_INTERNAL_H
@@ -12,6 +13,8 @@
     (!defined(__INTELLISENSE__) || !defined(__INCLUDE_LEVEL__) || __INCLUDE_LEVEL__ > 0)
 #error "Private header requires MARS_FORMAT_INTERNAL_ACCESS."
 #endif
+
+#include <gmp.h>
 
 #include "format-t.h"
 
@@ -247,6 +250,65 @@ typedef struct {
     const fmt_mask_token_t *token; /**< Borrowed repeat character, or NULL when absent. */
     size_t offset; /**< Byte insertion position within the uncoloured output. */
 } fmt_mask_fill_t;
+
+/**
+ * @brief Convert an unsigned decimal coefficient to a canonical exact rational.
+ * @param[out] value Initialised GMP rational, replaced on success.
+ * @param digits Validated non-empty unsigned decimal coefficient.
+ * @param point Decimal point position relative to its first digit.
+ * @return Nothing. Borrows the coefficient, retains nothing and uses local GMP scratch; reentrant.
+ */
+void fmt_mask_decimal_ratio(mpq_ptr value, const char *digits, int point);
+
+/**
+ * @brief Render coefficient-based sections, optionally preserving an exact rational input.
+ * @param options Borrowed compiled mask options.
+ * @param digits Borrowed validated unsigned decimal coefficient, used for decimal and calendar sections.
+ * @param point Decimal point position relative to the first digit.
+ * @param negative Sign bit, including signed zero.
+ * @param exact Optional borrowed canonical rational used for conditions and fraction sections; never changed.
+ * @param[out] error Optional diagnostic destination.
+ * @return Owned string released with string_free(), or NULL on invalid input, range or allocation failure.
+ * Scratch is local, no arguments are retained and independent calls are reentrant.
+ */
+string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digits, int point, bool negative,
+                                mpq_srcptr exact, fmt_error_t *error);
+
+/**
+ * @brief Compare an exact rational with a compiled section's decimal threshold.
+ * @param value Borrowed canonical rational; not modified.
+ * @param section Borrowed section with a valid threshold coefficient and sign.
+ * @return Negative, zero or positive according to value versus threshold. Local scratch is released; reentrant.
+ */
+int fmt_mask_ratio_compare(mpq_srcptr value, const fmt_mask_section_t *section);
+
+/**
+ * @brief Append a fraction using exact continued fractions and arbitrary-sized integers.
+ * @param out Borrowed output builder, appended to on success; caller releases it even on failure.
+ * @param plan Borrowed compiled mask, valid during the call.
+ * @param section Borrowed selected fraction section of plan.
+ * @param value Borrowed canonical magnitude; sign is handled by the caller, scaling by this function.
+ * @param[out] error Optional diagnostic destination.
+ * @param[in,out] fill Borrowed fill metadata updated for repeat-fill tokens.
+ * @return True on success; false with a diagnostic on invalid fraction fields or allocation failure.
+ * Scratch is local, no inputs are retained and independent calls are reentrant.
+ */
+bool fmt_mask_fraction(string_t *out, const fmt_mask_t *plan, const fmt_mask_section_t *section,
+                       mpq_srcptr value, fmt_error_t *error, fmt_mask_fill_t *fill);
+
+/**
+ * @brief Check that an exact decimal interval gives identical fraction output in one section.
+ * @param plan Borrowed compiled mask.
+ * @param section Borrowed fraction section of plan.
+ * @param first_digits Borrowed validated unsigned coefficient for one endpoint.
+ * @param first_point Decimal point position of that endpoint.
+ * @param last_digits Borrowed validated unsigned coefficient for the other endpoint.
+ * @param last_point Decimal point position of the other endpoint.
+ * @return True for matching fraction output; false for a boundary or failure. Local scratch and output are
+ * released before returning; retains no inputs and is reentrant. Sign stability is checked by the caller.
+ */
+bool fmt_mask_fraction_stable(const fmt_mask_t *plan, const fmt_mask_section_t *section,
+                              const char *first_digits, int first_point, const char *last_digits, int last_point);
 
 /**
  * @brief Distinguish spreadsheet cell format mask codes from ordinary native presentation names.

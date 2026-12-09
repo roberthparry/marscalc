@@ -30,6 +30,8 @@
  * jurisdiction-backed currency presentations, which return FMT_ERROR_TYPE and require full libmars.
  * Numeric placeholders accept compact literal or named repetition counts; #(*) consumes the remaining global
  * significant-digit budget. Commas and unquoted spaces between integer placeholders repeat as grouping separators.
+ * Fraction masks use exact integer continued fractions with up to 10000 denominator positions; exact rational
+ * adapters preserve their operands without decimal conversion and all approximation errors are compared exactly.
  * Native date codes use M for months and m for minutes; an explicit mask: prefix selects contextual spreadsheet cell rules.
  * Leading colour brackets also decorate native and default presentations. Binding-aware adapters may colour
  * constant and variable bindings independently through compiled const/var overrides, without reparsing display text.
@@ -200,7 +202,7 @@ typedef struct {
 string_t *fmt_mask_decimal(const fmt_options_t *options, const char *digits, int point, bool negative, fmt_error_t *error);
 
 /**
- * @brief Check that a decimal interval cannot cross a mask condition or narrowed conversion boundary.
+ * @brief Check that a decimal interval cannot cross a mask condition, calendar conversion or fraction choice.
  * @param options Borrowed compiled mask options, valid throughout the call.
  * @param first_digits Borrowed unsigned decimal coefficient for one endpoint.
  * @param first_point Decimal point position of the first endpoint.
@@ -209,7 +211,9 @@ string_t *fmt_mask_decimal(const fmt_options_t *options, const char *digits, int
  * @param last_point Decimal point position of the other endpoint.
  * @param last_negative Sign of the other endpoint.
  * @return True when all condition comparisons and any calendar or fraction conversion are stable; false
- * for a crossing or invalid input. Endpoints may be supplied in either order. No allocation or mutation occurs.
+ * for a crossing, invalid input or scratch-allocation failure. Endpoints may be supplied in either order.
+ * Exact fraction comparisons use temporary arbitrary-sized integers, released before returning. Inputs are
+ * never retained or modified; independent calls are reentrant.
  * Numeric adapters must additionally check that rounding both endpoints produces identical output.
  */
 bool fmt_mask_interval_stable(const fmt_options_t *options,
@@ -244,7 +248,8 @@ string_t *fmt_mask_datetime(const fmt_options_t *options, int year, unsigned mon
 /**
  * @brief Find the coefficient precision needed by a compiled spreadsheet cell format mask field.
  * @param options Borrowed options, possibly NULL or without a spreadsheet cell format mask plan.
- * @return Decimal digit budget including guard digits, between 64 and 10064; 64 without a plan. Returns zero and
+ * @return Decimal digit budget including guard digits, between 64 and 20064; 64 without a plan. Fraction masks
+ * reserve twice the denominator width to distinguish neighbouring rational approximations. Returns zero and
  * publishes a diagnostic for invalid dynamic mask counts or an unsupported precision budget.
  * @note Uses current named counts and global precision. This is an adapter conversion budget, not a limit on
  * exact integer input. Allocates nothing and is reentrant with independent arguments.

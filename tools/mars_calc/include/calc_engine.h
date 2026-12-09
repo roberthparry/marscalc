@@ -188,8 +188,9 @@ number_t calc_result(const calc_t *calculator);
  * @brief Format a finite value in decimal without modifying its numerical representation.
  * @param value Borrowed real or complex number. @param precision Selected display precision in bits.
  * @return Owned text released with string_free(), or NULL for invalid input, precision outside 53–262144 or failure.
- * @note Exact integers retain all digits. Approximate complex components whose normalised magnitude is less
- * than 10^-d are omitted, where d is the selected decimal digit count; exact components are retained. Other
+ * @note Exact integers exceeding the selected significant-digit budget use rounded scientific notation;
+ * their native values and complete clipboard representations remain exact. Approximate complex components whose
+ * normalised magnitude is less than 10^-d are omitted, where d is the selected decimal digit count; exact components remain.
  * components round to d significant digits. The native value and its guard bits remain unchanged, including
  * components omitted from the display. Caller precision is restored; clipboard output retains the stored value.
  */

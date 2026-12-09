@@ -37,7 +37,7 @@ typedef enum { CALC_DISPLAY_RESULT, CALC_DISPLAY_INPUT, CALC_DISPLAY_ERROR } cal
 
 struct _calc_display_t {
     GtkWidget *root, *scroll, *view, *stack_scroll, *stack_rows, *panes, *entry_header, *horizontal;
-    GtkWidget *horizontal_strip, *entry_unit, *answer_separator;
+    GtkWidget *horizontal_strip, *entry_unit, *answer_separator, *answer_overlay;
     GtkEventController *wheel, *stack_wheel;
     GtkSizeGroup *header_width, *unit_width;
     calc_display_scroll_t *scrolling;
@@ -504,7 +504,9 @@ calc_display_t *calc_display_new(void)
     gtk_widget_add_css_class(display->view, "display");
     gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(display->view), GTK_WRAP_NONE);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(display->scroll), display->view);
-    gtk_grid_attach(GTK_GRID(display->panes), display->scroll, 1, 2, 1, 1);
+    display->answer_overlay = gtk_overlay_new();
+    gtk_overlay_set_child(GTK_OVERLAY(display->answer_overlay), display->scroll);
+    gtk_grid_attach(GTK_GRID(display->panes), display->answer_overlay, 1, 2, 1, 1);
     display->scrolling = calc_display_scroll_new(GTK_SCROLLED_WINDOW(display->scroll), GTK_SCROLLBAR(display->horizontal));
     g_signal_connect(gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal)), "changed",
                      G_CALLBACK(calc_display_horizontal), display);
@@ -525,6 +527,15 @@ calc_display_t *calc_display_new(void)
     gtk_widget_add_controller(display->stack_scroll, g_object_ref(display->stack_wheel));
     calc_display_show_result(display, NULL);
     return display;
+}
+
+/* Parent a main-thread control in the answer's own allocation, independently of stack height. */
+void calc_display_add_answer_control(calc_display_t *display, GtkWidget *control)
+{
+    if (!display || !control)
+        return;
+    gtk_overlay_add_overlay(GTK_OVERLAY(display->answer_overlay), control);
+    gtk_overlay_set_measure_overlay(GTK_OVERLAY(display->answer_overlay), control, false);
 }
 
 /* Disconnect borrowed callbacks before releasing the widget tree and cached text. */

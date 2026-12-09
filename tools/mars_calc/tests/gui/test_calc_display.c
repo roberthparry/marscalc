@@ -283,7 +283,7 @@ static bool fraction_key_states(calc_display_t *display, calc_t *calculator)
 static GtkWidget *answer_unit(GtkWidget *editor)
 {
     GtkWidget *scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
-    return gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_parent(scroll)), 2, 2);
+    return gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_ancestor(scroll, GTK_TYPE_GRID)), 2, 2);
 }
 
 static bool answer_centred(GtkWidget *editor)
@@ -327,6 +327,30 @@ static bool answer_centred(GtkWidget *editor)
                      "text=%d..%d; viewport=%d..%d; unpadded=%d\n", centre, wanted, first_in_pane.y, last_in_pane.y,
                      gtk_widget_get_height(pane), bounds.y, bounds.y + bounds.height, visible.y,
                      visible.y + visible.height, unpadded);
+    return ok;
+}
+
+static bool answer_control_centred(calc_display_t *display, GtkWidget *editor)
+{
+    GtkWidget *button = gtk_button_new_with_label("Cancel");
+    gtk_widget_set_halign(button, GTK_ALIGN_END);
+    gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_end(button, 12);
+    calc_display_add_answer_control(display, button);
+    bool ok = true;
+    for (unsigned stack = 0; stack < 2; ++stack) {
+        calc_display_set_infix(display, stack == 0);
+        settle();
+        GtkWidget *scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
+        GtkWidget *overlay = gtk_widget_get_parent(scroll);
+        graphene_rect_t answer, control;
+        bool positioned = gtk_widget_compute_bounds(scroll, overlay, &answer) &&
+                          gtk_widget_compute_bounds(button, overlay, &control);
+        ok = positioned && fabs((control.origin.y + control.size.height / 2) -
+                                (answer.origin.y + answer.size.height / 2)) <= 1 &&
+             fabs(control.origin.x + control.size.width + 12 - answer.origin.x - answer.size.width) <= 1 && ok;
+    }
+    gtk_widget_set_visible(button, false);
     return ok;
 }
 
@@ -657,6 +681,32 @@ static bool precision_frames(calc_display_t *display, calc_t *calculator, GtkWid
     return calc_set_precision(calculator, 256) && ok && frames.frames && !frames.unstable;
 }
 
+static bool large_integer_answer(calc_display_t *display, calc_t *calculator)
+{
+    bool ok = calc_set_mode(calculator, CALC_RPN) && calc_set_precision(calculator, 256);
+    calc_display_set_infix(display, false);
+    ok = show_value(display, calculator, "fibonacci(1000000)") && ok;
+    GtkWidget *editor = calc_display_editor(display);
+    GtkWidget *grid = calc_display_stack_grid(display);
+    GtkWidget *x = gtk_grid_get_child_at(calc_stack_grid_column(grid, CALC_STACK_VALUES), 0, 3);
+    char *text = buffer_text(editor);
+    number_t value = calc_result(calculator);
+    ok = x && strlen(text) < 100 && strstr(text, "e+208987") &&
+         !strcmp(text, gtk_label_get_text(GTK_LABEL(x))) && answer_centred(editor) && num_is_exact(value) && ok;
+    g_free(text);
+    calc_display_hide_stack(display);
+    settle();
+    ok = answer_centred(editor) && ok;
+    ok = calc_set_mode(calculator, CALC_INFIX) && ok;
+    calc_display_set_infix(display, true);
+    settle();
+    text = buffer_text(editor);
+    ok = strlen(text) < 100 && strstr(text, "e+208987") && answer_centred(editor) && ok;
+    g_free(text);
+    num_destroy(&value);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     bool precision_only = argc == 3 && !strcmp(argv[2], "--precision-frames");
@@ -697,6 +747,10 @@ int main(int argc, char **argv)
         goto done;
     }
     int height = gtk_widget_get_height(root);
+    ok = check(answer_control_centred(display, editor),
+               "Cancel stays right-aligned and is vertically centred within Ans in Stack and standalone views") && ok;
+    ok = calc_display_show_stack(display, calculator) && ok;
+    settle();
     GtkWidget *answer_scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
     int answer_height = gtk_widget_get_height(answer_scroll);
     ok = check(show_value(display, calculator, "3+4i") && gtk_widget_get_height(root) == height,
@@ -902,7 +956,7 @@ int main(int argc, char **argv)
     settle();
     text = buffer_text(editor);
     GtkWidget *editor_scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
-    GtkWidget *header = gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_parent(editor_scroll)), 0, 2);
+    GtkWidget *header = gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_ancestor(editor_scroll, GTK_TYPE_GRID)), 0, 2);
     ok = check(!strcmp(text, stack_text) && !gtk_widget_get_visible(header) &&
                gtk_text_view_get_wrap_mode(GTK_TEXT_VIEW(editor)) == GTK_WRAP_NONE &&
                gtk_widget_has_css_class(editor, "stack-answer") && gtk_widget_get_visible(bar) &&
@@ -960,6 +1014,8 @@ int main(int argc, char **argv)
                "Complete and unfinished fraction fields survive transactional session recovery without numeric conversion") && ok;
     ok = check(fraction_key_states(display, calculator),
                "The mixed-number key follows entry, cursor edits and Backspace; commits reset it and retain Frac/Dec answers") && ok;
+    ok = check(large_integer_answer(display, calculator),
+               "Fibonacci at one million stays exact and has complete centred scientific output in X, Ans and Infix") && ok;
 done:
     gtk_window_destroy(GTK_WINDOW(window));
     calc_display_free(display);

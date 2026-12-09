@@ -2648,7 +2648,8 @@ static int number_try_get_exact_int(const number_t number, int *out)
     return 1;
 }
 
-static bool number_get_exact_integer_mpz(const number_t number, mpz_t out)
+/* Borrow or convert an exactly integral supported representation without modifying its owner. */
+bool number_get_exact_integer_mpz(const number_t number, mpz_t out)
 {
     const number_private_t *impl;
 
@@ -2683,7 +2684,8 @@ static mpz_srcptr number_mpz_src_if_mpz(const number_t *number)
     return impl->value.mpz->value;
 }
 
-static number_t number_from_mpz_value(mpz_srcptr value)
+/* Capture a copied exact integer in the ordinary owning representation. */
+number_t number_from_mpz_value(mpz_srcptr value)
 {
     number_mpz_t *out = value ? number_mpz_from_mpz(value) : NULL;
 
@@ -3954,80 +3956,6 @@ number_t num_fibonacci(unsigned long n)
     mpz_fib_ui(value, n);
     out = number_from_mpz_value(value);
     mpz_clear(value);
-    return out;
-}
-
-number_t num_partition(const number_t number)
-{
-    mpz_t n_value;
-    unsigned long n;
-    mpz_t *parts;
-    number_t out;
-
-    mpz_init(n_value);
-    if (!number_get_exact_integer_mpz(number, n_value)) {
-        mpz_clear(n_value);
-        return NUM_NAN;
-    }
-    if (mpz_sgn(n_value) < 0) {
-        mpz_clear(n_value);
-        return num_create_from_long(0);
-    }
-    if (!mpz_fits_ulong_p(n_value)) {
-        mpz_clear(n_value);
-        return NUM_NAN;
-    }
-    n = mpz_get_ui(n_value);
-    mpz_clear(n_value);
-
-    if (n > (((size_t)-1) / sizeof(*parts)) - 1u)
-        return NUM_NAN;
-    parts = calloc((size_t)n + 1u, sizeof(*parts));
-    if (!parts)
-        return NUM_NAN;
-
-    for (unsigned long i = 0u; i <= n; ++i)
-        mpz_init(parts[i]);
-    mpz_set_ui(parts[0], 1u);
-
-    for (unsigned long total = 1u; total <= n; ++total) {
-        for (unsigned long k = 1u;; ++k) {
-            unsigned long three_k;
-            unsigned long g1;
-            unsigned long g2;
-            bool add;
-
-            if (k > ULONG_MAX / 3u)
-                break;
-            three_k = 3u * k;
-            if (k > ULONG_MAX / (three_k - 1u))
-                break;
-            g1 = (k * (three_k - 1u)) / 2u;
-            if (g1 > total)
-                break;
-
-            add = (k % 2u) != 0u;
-            if (add)
-                mpz_add(parts[total], parts[total], parts[total - g1]);
-            else
-                mpz_sub(parts[total], parts[total], parts[total - g1]);
-
-            if (three_k == ULONG_MAX || k > ULONG_MAX / (three_k + 1u))
-                continue;
-            g2 = (k * (three_k + 1u)) / 2u;
-            if (g2 <= total) {
-                if (add)
-                    mpz_add(parts[total], parts[total], parts[total - g2]);
-                else
-                    mpz_sub(parts[total], parts[total], parts[total - g2]);
-            }
-        }
-    }
-
-    out = number_from_mpz_value(parts[n]);
-    for (unsigned long i = 0u; i <= n; ++i)
-        mpz_clear(parts[i]);
-    free(parts);
     return out;
 }
 

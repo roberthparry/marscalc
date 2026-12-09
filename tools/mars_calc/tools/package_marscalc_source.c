@@ -203,6 +203,7 @@ int main(int argc, char **argv)
         "src/file/file_internal.h",
         "src/internal/computation_internal.h",
         "src/internal/format_precision_internal.h",
+        "src/internal/format_rational_internal.h",
         "src/internal/number_format_internal.h",
         "src/internal/number_internal.h",
         "src/internal/number_storage_internal.h",

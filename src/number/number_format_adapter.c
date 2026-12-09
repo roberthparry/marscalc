@@ -12,10 +12,12 @@
 
 #include "format-t.h"
 #include "number-t.h"
+#define MARS_SHARED_FORMAT_RATIONAL_INTERNAL_ACCESS
+#include "format_rational_internal.h"
 #define MARS_SHARED_NUMBER_FORMAT_INTERNAL_ACCESS
-#include "internal/number_format_internal.h"
+#include "number_format_internal.h"
 #define MARS_SHARED_QFLOAT_FORMAT_INTERNAL_ACCESS
-#include "internal/qfloat_format_internal.h"
+#include "qfloat_format_internal.h"
 #define MARS_NUMBER_INTERNAL_ACCESS
 #include "number_internal.h"
 
@@ -38,43 +40,7 @@ static string_t *numi_mask_integer(number_t value, const fmt_options_t *options,
 
 static string_t *numi_mask_rational(number_t value, const fmt_options_t *options, fmt_error_t *error)
 {
-    mpq_srcptr rational = number_mpq_value(number_impl_const(&value)->value.mpq);
-    mpz_srcptr numerator = mpq_numref(rational), denominator = mpq_denref(rational);
-    long point = (long)mpz_sizeinbase(numerator, 10) - (long)mpz_sizeinbase(denominator, 10) + 1;
-    size_t budget = fmt_mask_precision(options);
-    if (!budget) {
-        if (error)
-            *error = *fmt_last_error();
-        return NULL;
-    }
-    size_t places = budget + (point < 0 ? (size_t)-point : 0u);
-    if (places > 100000u || point > 100000 || point < -100000) {
-        if (error)
-            *error = (fmt_error_t){FMT_ERROR_RANGE, SIZE_MAX, SIZE_MAX, "rational coefficient exceeds the supported range"};
-        return NULL;
-    }
-    mpz_t scaled, quotient, remainder;
-    mpz_inits(scaled, quotient, remainder, NULL);
-    mpz_ui_pow_ui(scaled, 10u, (unsigned long)places);
-    mpz_mul(scaled, scaled, numerator);
-    mpz_abs(scaled, scaled);
-    mpz_tdiv_qr(quotient, remainder, scaled, denominator);
-    size_t capacity = mpz_sizeinbase(quotient, 10) + 4u;
-    char *digits = malloc(capacity);
-    string_t *out = NULL;
-    if (digits) {
-        mpz_get_str(digits, 10, quotient);
-        size_t length = strlen(digits);
-        int decimal_point = (int)length - (int)places;
-        if (mpz_sgn(remainder)) {
-            digits[length] = '1';
-            digits[length + 1u] = '\0';
-        }
-        out = fmt_mask_decimal(options, digits, decimal_point, mpz_sgn(numerator) < 0, error);
-    }
-    free(digits);
-    mpz_clears(scaled, quotient, remainder, NULL);
-    return out;
+    return fmt_mask_rational(options, number_mpq_value(number_impl_const(&value)->value.mpq), error);
 }
 
 typedef struct {
@@ -97,7 +63,16 @@ static string_t *numi_mask_constant(mpfr_srcptr value, mpfr_rnd_t rounding, void
     if (!digits)
         return NULL;
     bool negative = digits[0] == '-';
-    string_t *out = fmt_mask_decimal(&mask->options, digits + negative, (int)point, negative, mask->error);
+    string_t *out;
+    if (fmt_mask_has_fraction(&mask->options)) {
+        mpq_t exact;
+        mpq_init(exact);
+        mpfr_get_q(exact, value);
+        out = fmt_mask_rational(&mask->options, exact, mask->error);
+        mpq_clear(exact);
+    } else {
+        out = fmt_mask_decimal(&mask->options, digits + negative, (int)point, negative, mask->error);
+    }
     if (rounding == MPFR_RNDD) {
         if (mask->lower)
             mpfr_free_str(mask->lower);
@@ -141,6 +116,14 @@ static string_t *numi_mask_mpfr(number_t value, const fmt_options_t *options, fm
         string_t *out = number_constant_format(source->constant_id, bits, numi_mask_constant, &mask);
         if (mask.lower)
             mpfr_free_str(mask.lower);
+        return out;
+    }
+    if (fmt_mask_has_fraction(options)) {
+        mpq_t exact;
+        mpq_init(exact);
+        mpfr_get_q(exact, real);
+        string_t *out = fmt_mask_rational(options, exact, error);
+        mpq_clear(exact);
         return out;
     }
     mpz_t coefficient;

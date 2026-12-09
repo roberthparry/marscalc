@@ -95,25 +95,28 @@ static int fx_compare(const char *a, int ap, bool an, const char *b, int bp, boo
     return an ? -comparison : comparison;
 }
 
-static bool fx_condition_matches(const fmt_mask_section_t *section, const char *digits, int point, bool negative)
+static bool fx_condition_matches(const fmt_mask_section_t *section, const char *digits, int point, bool negative,
+                                 mpq_srcptr exact)
 {
-    int comparison = fx_compare(digits, point, negative, section->threshold, section->threshold_point,
-                                section->threshold_negative);
+    int comparison = exact ? fmt_mask_ratio_compare(exact, section) :
+                            fx_compare(digits, point, negative, section->threshold, section->threshold_point,
+                                       section->threshold_negative);
+    comparison = (comparison > 0) - (comparison < 0);
     static const unsigned mask[7] = {0u, 1u, 3u, 2u, 5u, 6u, 4u};
     return (mask[section->condition] & (1u << (comparison + 1))) != 0u;
 }
 
 static const fmt_mask_section_t *fx_select(const fmt_mask_t *plan, const char *digits, int point,
-                                           bool negative, bool *automatic_sign)
+                                           bool negative, mpq_srcptr exact, bool *automatic_sign)
 {
-    bool zero = fx_zero(digits);
+    bool zero = exact ? mpq_sgn(exact) == 0 : fx_zero(digits);
     bool conditions = plan->section[0].condition || (plan->sections > 1u && plan->section[1].condition);
     *automatic_sign = false;
     if (conditions) {
         unsigned count = plan->sections > 3u ? 3u : plan->sections;
         for (unsigned i = 0u; i < count; ++i) {
             const fmt_mask_section_t *section = &plan->section[i];
-            if (section->condition ? fx_condition_matches(section, digits, point, negative) : true) {
+            if (section->condition ? fx_condition_matches(section, digits, point, negative, exact) : true) {
                 *automatic_sign = negative && !zero && (i == 0u || plan->sections == 1u);
                 return section;
             }
@@ -137,7 +140,7 @@ static long double fx_approximate(const char *digits, int point)
     return value * powl(10.0L, (long double)point - (long double)count);
 }
 
-/* Certify that interval rendering uses one conditional section and one narrowed conversion value. */
+/* Certify conditional sections, calendar conversion and exact fraction choices over a decimal interval. */
 bool fmt_mask_interval_stable(const fmt_options_t *options,
                              const char *first_digits, int first_point, bool first_negative,
                              const char *last_digits, int last_point, bool last_negative)
@@ -168,179 +171,12 @@ bool fmt_mask_interval_stable(const fmt_options_t *options,
                 fx_compare(last_digits, last_point, last_negative, section->threshold,
                            section->threshold_point, section->threshold_negative))
             return false;
-        if ((section->date || section->slash != SIZE_MAX) &&
+        if (section->date &&
             fx_approximate(first_digits, first_point) != fx_approximate(last_digits, last_point))
             return false;
-    }
-    return true;
-}
-
-static void fx_best_fraction(long double value, uint64_t limit, uint64_t *numerator, uint64_t *denominator)
-{
-    uint64_t p0 = 0u, q0 = 1u, p1 = 1u, q1 = 0u;
-    long double current = value;
-    /* A convergent doubles its denominator at least every two iterations: 128 covers a 64-bit bound. */
-    for (unsigned i = 0u; i < 128u; ++i) {
-        long double whole = floorl(current);
-        if (whole > (long double)UINT64_MAX)
-            break;
-        uint64_t a = (uint64_t)whole;
-        if ((q1 && a > (limit - q0) / q1) || (p1 && a > (UINT64_MAX - p0) / p1))
-            break;
-        uint64_t p2 = p0 + a * p1, q2 = q0 + a * q1;
-        p0 = p1;
-        q0 = q1;
-        p1 = p2;
-        q1 = q2;
-        long double fraction = current - whole;
-        if (fraction <= LDBL_EPSILON)
-            break;
-        current = 1.0L / fraction;
-    }
-    if (!q1) {
-        *numerator = 0u;
-        *denominator = 1u;
-        return;
-    }
-    uint64_t k = (limit - q0) / q1;
-    if (!p1 || k <= (UINT64_MAX - p0) / p1) {
-        uint64_t p = p0 + k * p1, q = q0 + k * q1;
-        if (q && fabsl((long double)p / (long double)q - value) <
-                 fabsl((long double)p1 / (long double)q1 - value)) {
-            p1 = p;
-            q1 = q;
-        }
-    }
-    *numerator = p1;
-    *denominator = q1;
-}
-
-static bool fx_fraction_digits(string_t *out, uint64_t value, const fmt_mask_t *plan, size_t first, size_t end)
-{
-    char digits[32];
-    unsigned count = 0u;
-    do {
-        digits[count++] = (char)('0' + value % 10u);
-        value /= 10u;
-    } while (value);
-    size_t slots = end - first;
-    for (size_t i = count; i < slots; ++i) {
-        unsigned flags = plan->tokens[first + slots - i - 1u].flags;
-        if ((flags & (FX_REQUIRED | FX_RESERVED)) && string_append_char(out, flags & FX_RESERVED ? ' ' : '0') != 0)
+        if (section->slash != SIZE_MAX && !fmt_mask_fraction_stable(plan, section,
+                first_digits, first_point, last_digits, last_point))
             return false;
-    }
-    while (count) {
-        if (string_append_char(out, digits[--count]) != 0)
-            return false;
-    }
-    return true;
-}
-
-static bool fx_fraction(string_t *out, const fmt_mask_t *plan, const fmt_mask_section_t *section,
-                        const char *digits, int point, fmt_error_t *error, fmt_mask_fill_t *fill)
-{
-    size_t slash = section->slash, end = section->first + section->count;
-    size_t first = slash, last = slash + 1u;
-    while (first > section->first && plan->tokens[first - 1u].kind == FX_DIGIT)
-        --first;
-    uint64_t denominator = 0u;
-    unsigned denominator_slots = 0u;
-    bool fixed = false;
-    size_t denominator_end = slash + 1u;
-    while (denominator_end < end) {
-        const fmt_mask_token_t *token = &plan->tokens[denominator_end];
-        char ch = plan->code[token->start];
-        if (token->kind == FX_DIGIT || (token->kind == FX_LITERAL && ch >= '1' && ch <= '9')) {
-            fixed = fixed || (ch >= '1' && ch <= '9');
-            ++denominator_end;
-        } else {
-            break;
-        }
-    }
-    while (last < end) {
-        const fmt_mask_token_t *token = &plan->tokens[last];
-        char ch = plan->code[token->start];
-        if (token->kind == FX_DIGIT && !fixed) {
-            ++denominator_slots;
-        } else if ((token->kind == FX_LITERAL || token->kind == FX_DIGIT) && ch >= '0' && ch <= '9') {
-            if (denominator > UINT64_C(100000000))
-                return fmt_error_set(error,
-                    FMT_ERROR_RANGE,
-                    SIZE_MAX,
-                    SIZE_MAX,
-                    "fixed fraction denominator exceeds 1e9");
-            denominator = denominator * 10u + (unsigned)(ch - '0');
-        } else {
-            break;
-        }
-        ++last;
-    }
-    if (first == slash || last == slash + 1u || denominator_slots > 9u)
-        return fmt_error_set(error,
-            FMT_ERROR_RANGE,
-            SIZE_MAX,
-            SIZE_MAX,
-            "fractions require numerator and one through nine denominator places");
-    long double value = fx_approximate(digits, point + section->shift);
-    if (!isfinite(value) || value > (long double)UINT64_MAX / 1000000000.0L)
-        return fmt_error_set(error,
-            FMT_ERROR_RANGE,
-            SIZE_MAX,
-            SIZE_MAX,
-            "fraction integer part exceeds the supported range");
-    bool mixed = false;
-    for (size_t i = section->first; i < first; ++i)
-        mixed = mixed || plan->tokens[i].kind == FX_DIGIT;
-    uint64_t whole = mixed ? (uint64_t)floorl(value) : 0u;
-    long double fraction = value - (long double)whole;
-    uint64_t numerator;
-    if (denominator) {
-        numerator = (uint64_t)floorl(fraction * (long double)denominator + 0.5L);
-    } else {
-        uint64_t limit = 1u;
-        for (unsigned i = 0u; i < denominator_slots; ++i)
-            limit *= 10u;
-        fx_best_fraction(fraction, limit - 1u, &numerator, &denominator);
-    }
-    if (mixed && numerator >= denominator) {
-        whole += numerator / denominator;
-        numerator %= denominator;
-    }
-    for (size_t i = section->first; i < end; ++i) {
-        const fmt_mask_token_t *token = &plan->tokens[i];
-        if (i == first) {
-            bool mandatory = false;
-            for (size_t j = first; j < slash; ++j)
-                mandatory = mandatory || (plan->tokens[j].flags & FX_REQUIRED);
-            if (!numerator && !mandatory) {
-                for (size_t j = first; j < last; ++j) {
-                    const fmt_mask_token_t *part = &plan->tokens[j];
-                    if ((part->kind != FX_DIGIT || (part->flags & (FX_REQUIRED | FX_RESERVED))) &&
-                        string_append_char(out, ' ') != 0)
-                        return false;
-                }
-                i = last - 1u;
-                continue;
-            }
-            if (!fx_fraction_digits(out, numerator, plan, first, slash) || string_append_char(out, '/') != 0)
-                return false;
-            if (denominator_slots) {
-                if (!fx_fraction_digits(out, denominator, plan, slash + 1u, last))
-                    return false;
-            } else if (!fmt_mask_append_unsigned(out, denominator, 1u)) {
-                return false;
-            }
-            i = last - 1u;
-        } else if (token->kind == FX_DIGIT) {
-            size_t next = i + 1u;
-            while (next < first && plan->tokens[next].kind == FX_DIGIT)
-                ++next;
-            if ((whole || (token->flags & FX_REQUIRED)) && !fx_fraction_digits(out, whole, plan, i, next))
-                return false;
-            i = next - 1u;
-        } else if (!fmt_mask_literal(out, plan, token, fill)) {
-            return false;
-        }
     }
     return true;
 }
@@ -383,6 +219,13 @@ string_t *fmt_mask_decimal(const fmt_options_t *options,
     bool negative,
     fmt_error_t *error)
 {
+    return fmt_mask_decimal_value(options, digits, point, negative, NULL, error);
+}
+
+/* Exact rational adapters share selection and ordinary rendering with coefficient-based adapters. */
+string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digits, int point, bool negative,
+                                mpq_srcptr exact, fmt_error_t *error)
+{
     if (!options || !options->mask || !digits || !*digits || strspn(digits, "0123456789") != strlen(digits))
         return fx_failure(error, FMT_ERROR_ARGUMENT,
                           "spreadsheet cell format mask rendering requires an unsigned decimal coefficient");
@@ -394,7 +237,7 @@ string_t *fmt_mask_decimal(const fmt_options_t *options,
     }
     bool automatic_sign;
     const fmt_mask_t *plan = options->mask;
-    const fmt_mask_section_t *section = fx_select(plan, digits, point, negative, &automatic_sign);
+    const fmt_mask_section_t *section = fx_select(plan, digits, point, negative, exact, &automatic_sign);
     if (!section)
         return string_new_with("########");
     if (section->date) {
@@ -410,7 +253,14 @@ string_t *fmt_mask_decimal(const fmt_options_t *options,
         goto memory;
     bool ok;
     if (section->slash != SIZE_MAX) {
-        ok = fx_fraction(out, plan, section, digits, point, error, &fill);
+        mpq_t value;
+        mpq_init(value);
+        if (exact)
+            mpq_abs(value, exact);
+        else
+            fmt_mask_decimal_ratio(value, digits, point);
+        ok = fmt_mask_fraction(out, plan, section, value, error, &fill);
+        mpq_clear(value);
     } else if (section->general) {
         if (automatic_sign && section->first_digit == SIZE_MAX && string_append_char(out, '-') != 0)
             goto memory;

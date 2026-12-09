@@ -2,7 +2,8 @@
  * @file calc_format.c
  * @brief Selected-precision display and lossless clipboard presentation for guarded calculator values.
  *
- * Ordinary display uses decimals while preserving native exact values, including 0.0 for a zero result.
+ * Ordinary display uses selected-precision decimals while preserving native exact values, including 0.0 for zero.
+ * Large integers use scientific notation without producing their complete decimal expansion for the GUI.
  * Explicit fraction and percentage views
  * change presentation only; DMS conversion belongs to calc_angles.c. Approximate complex components below
  * the selected relative precision are omitted using their normalised direction; exact components remain visible.
@@ -36,13 +37,21 @@ static string_t *calc_decimal_component(number_t value, unsigned precision, bool
         if (stored && stored < (size_t)digits)
             digits = (int)stored;
         text = numi_format_value_text(value, 'n', digits);
-    } else if (num_is_integer(value)) {
+    } else if (num_is_integer(value) && num_get_exponent2(value) < (long)precision) {
         text = num_to_string(value);
     } else {
-        /* Convert exact fractions once, then round decimal digits directly from the native value. */
-        number_t rounded = num_as_inexact_real_prec(value, calc_guarded_precision(precision));
+        /* Keep every integer bit in the temporary so decimal rounding happens only once, including near ties. */
+        size_t working = calc_guarded_precision(precision), saved = num_get_default_prec_bits();
+        if (num_is_integer(value)) {
+            size_t integer_bits = (size_t)num_get_exponent2(value) + 1;
+            if (integer_bits > working)
+                working = integer_bits;
+        }
+        num_set_default_prec_bits(working);
+        number_t rounded = num_as_inexact_real_prec(value, working);
         text = num_is_finite(rounded) ? numi_format_value_text(rounded, 'n', digits) : NULL;
         num_destroy(&rounded);
+        num_set_default_prec_bits(saved);
     }
     if (text && result_point && num_display_kind(value) == NUM_DISPLAY_FLOATING && !strpbrk(string_c_str(text), ".eE") &&
         string_append_cstr(text, ".0") < 0) {
@@ -90,6 +99,8 @@ static void calc_complex_visibility(unsigned precision, number_t real, number_t 
 
 static string_t *calc_fraction_real(number_t value, unsigned precision)
 {
+    if (num_is_exact(value) && num_is_integer(value) && num_get_exponent2(value) >= (long)precision)
+        return calc_decimal_real(value, precision);
     if (num_is_zero(value) && signbit(num_to_double(value)))
         return calc_decimal_real(value, precision);
     string_t *text = numi_format_fraction_text(value, precision, mars_precision_digits(precision), true);

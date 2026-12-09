@@ -13,6 +13,9 @@ PREFIX ?= /usr/local
 DATADIR ?= $(PREFIX)/share
 ENABLE_UNISTRING ?= 1
 INCLUDES := -I. -Iinclude -Isrc -Itools/common
+
+# Library adapters share the exact-rational format facade without exposing private implementation headers.
+$(BUILD_DIR)/format/format_mask_fraction.o $(BUILD_DIR)/number/number_format_adapter.o: private INCLUDES += -Isrc/internal
 CFLAGS := -Wall -Wextra -Werror -fPIC -std=$(C_STANDARD) -D_GNU_SOURCE -pthread \
     $(if $(filter 1,$(DEBUG)),-g -O0 -DDEBUG,$(RELEASE_OPT_FLAGS))
 UNISTRING_CFLAGS := $(shell pkg-config --cflags libunistring 2>/dev/null)

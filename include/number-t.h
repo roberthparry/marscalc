@@ -831,6 +831,13 @@ number_t num_fibonacci(unsigned long n);
  * positive integers, ignoring order. Negative exact integers return `0`;
  * unsupported inputs, including fractions and inexact values, return
  * `NUM_NAN`.
+ * @param number Borrowed exact integral argument; never modified or consumed.
+ * @return Independently owned exact integer, or NaN for unsupported input, allocation failure,
+ * cancellation, deadline/work exhaustion or failure to certify an integer. Release with num_destroy(&result).
+ * Small arguments use Euler's recurrence; larger single values use a Rademacher series with outward-rounded
+ * arithmetic and a proved tail bound. Precision is chosen for certification, independently of display precision.
+ * Both algorithms cooperate with the current computation_t; cancellation never publishes a partial count.
+ * Independent calls retain no shared table and do not change the caller's numerical precision.
  */
 number_t num_partition(const number_t number);
 number_t num_isqrt(const number_t number);

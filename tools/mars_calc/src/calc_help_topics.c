@@ -381,7 +381,9 @@ static const calc_help_section_t topic_4[] = {
     {
         "The calculator uses extra working precision internally and displays the selected precision. Increasing "
         "precision replays the saved calculation, including constants such as π, rather than padding an old "
-        "answer. Reducing precision rounds the stored values and unfinished numerical entry appropriately.",
+        "answer. Reducing precision rounds approximate stored values and unfinished numerical entry appropriately. "
+        "Large exact integers use scientific notation at the selected display precision. Their complete values remain "
+        "exact for arithmetic, saved sessions and Copy.",
         0, {0}
     },
     {
