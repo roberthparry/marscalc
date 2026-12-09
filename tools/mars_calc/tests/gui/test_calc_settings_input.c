@@ -657,6 +657,18 @@ static bool session_reopen(Display *display, const char *executable)
     ok = ok && session_window(display, executable, 3, path, &restored, &loaded) && session_same(source, restored) &&
          loaded.presentation == CALC_DMS;
     printf("Failed session save: %s (window stays open; retry retains the calculation)\n", ok ? "passed" : "failed");
+    calc_session_view_clear(&view);
+    view.stack = true;
+    view.presentation = CALC_DECIMAL;
+    ok = ok && calc_set_mode(source, CALC_RPN) && calc_enter(source, "factorial(1000000)") &&
+         calc_action(source, "ms") && calc_session_save(path, source, &view) &&
+         session_window(display, executable, 0, path, &restored, &loaded) && session_same(source, restored);
+    number_t large = calc_result(restored);
+    ok = !num_is_exact(large) && ok;
+    num_destroy(&large);
+    ok = ok && calc_action(source, "mr") && calc_action(restored, "mr") && session_same(source, restored);
+    printf("Maximum factorial close/reopen: %s (rounded result and MS restored; ordinary compact numeric storage)\n",
+           ok ? "passed" : "failed");
     calc_session_view_clear(&loaded);
     calc_session_view_clear(&view);
     calc_free(restored);

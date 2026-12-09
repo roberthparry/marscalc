@@ -24,6 +24,14 @@ enum { CALC_VALUE_ROOTS = CALC_STACK_LIMIT + 3, CALC_ALL_ROOTS = CALC_VALUE_ROOT
 void calc_values_clear(calc_values_t *values);
 
 /**
+ * @brief Apply the calculator's exact-integer size bound to a temporary restored snapshot.
+ * @param values Mutable owning snapshot. @param bits Guarded working precision.
+ * @return True on success; false may leave a partially converted snapshot, to be discarded with calc_values_clear().
+ * Replay positions and original source instructions are retained. This helper does not change global precision.
+ */
+bool calc_values_bound(calc_values_t *values, unsigned bits);
+
+/**
  * @brief Copy numerical caches losslessly, retaining their replay positions.
  * @param copy Required zero-initialised destination. @param source Borrowed source.
  * @return True on success; false leaves a partially populated destination released with calc_values_clear().

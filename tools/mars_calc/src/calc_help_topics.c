@@ -296,7 +296,12 @@ static const calc_help_section_t topic_2[] = {
         0, {0}
     },
     {
-        "Use the integer factorial for non-negative integers and Γ(x+1) otherwise. Special-function inverses "
+        "Use the integer factorial for non-negative integers and Γ(x+1) otherwise. Oversized integer results "
+        "become floating-point values with 6656 stored bits, matching the slider maximum, to keep "
+        "results and saved session manageable. Only the chosen precision is displayed; the additional "
+        "stored digits supply guard precision. Higher custom precision is retained. Excess integer digits are "
+        "discarded; increasing precision "
+        "recomputes the result from its original operations. Special-function inverses "
         "select particular branches; they do not enumerate every possible root. normal_inv converts cumulative "
         "standard-normal probability to a z value; normal_pdfinv inverts density.",
         1, {HELP_FACTORIAL}
@@ -382,8 +387,10 @@ static const calc_help_section_t topic_4[] = {
         "The calculator uses extra working precision internally and displays the selected precision. Increasing "
         "precision replays the saved calculation, including constants such as π, rather than padding an old "
         "answer. Reducing precision rounds approximate stored values and unfinished numerical entry appropriately. "
-        "Large exact integers use scientific notation at the selected display precision. Their complete values remain "
-        "exact for arithmetic, saved sessions and Copy.",
+        "Large integers use scientific notation at the selected display precision. Within the exact-storage limit, "
+        "their complete values remain exact for arithmetic, saved sessions and Copy. Oversized integer results "
+        "instead retain a 6656-bit floating mantissa, or a higher custom precision; the surplus stored digits "
+        "provide guards beyond the chosen display precision.",
         0, {0}
     },
     {

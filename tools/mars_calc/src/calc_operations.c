@@ -5,8 +5,9 @@
  * Dispatch uses a fixed array of typed call adapters rather than a growing switch or incompatible callback casts.
  * Metadata and name hashing live in generated calc_catalog.c. All mathematics delegates to libmarscalc.
  * Temporary approximate arguments adopt the selected working precision before execution; stored operands and
- * exact integers/fractions are borrowed unchanged. The controller's forward replay list reuses this dispatcher
- * when a precision change recomputes a value from its original operations. Shared inexact constant results
+ * exact integers/fractions are borrowed unchanged. Oversized integer results use the slider's maximum floating
+ * precision, or a higher custom precision. The controller's forward replay list reuses this dispatcher when
+ * a precision change recomputes a value from its original operations. Shared inexact constant results
  * become precision-bound native snapshots while retaining their mathematical identities.
  */
 #include <string.h>
@@ -119,7 +120,11 @@ number_t calc_operation_run(const calc_operation_t *operation, const number_t *a
     if (!operation || count > CALC_STACK_LIMIT || (count && !arguments))
         return NUM_NAN;
     number_t local[CALC_STACK_LIMIT], owned[CALC_STACK_LIMIT];
-    size_t bits = num_get_default_prec_bits();
+    size_t saved = num_get_default_prec_bits();
+    unsigned bits = (unsigned)saved;
+    for (unsigned i = 0; i < count; ++i)
+        bits = calc_value_precision(arguments[i], bits);
+    num_set_default_prec_bits(bits);
     unsigned retained = 0;
     bool ok = true;
     for (unsigned i = 0; ok && i < count; ++i) {
@@ -134,5 +139,7 @@ number_t calc_operation_run(const calc_operation_t *operation, const number_t *a
         result = num_const_prec(result, bits);
     for (unsigned i = 0; i < retained; ++i)
         num_destroy(&owned[i]);
+    result = calc_value_bound(result, bits);
+    num_set_default_prec_bits(saved);
     return result;
 }

@@ -21,6 +21,28 @@ typedef struct _calc_replay_t calc_replay_t;
 /** @brief Extra binary working precision retained behind the selected display precision. */
 enum { CALC_GUARD_BITS = 32, CALC_MAX_WORKING_PRECISION = 262144 + CALC_GUARD_BITS };
 
+/** @brief Baseline exact-integer capacity in bits; a higher working precision raises this capacity. */
+enum { CALC_EXACT_INTEGER_BITS = 65536 };
+
+/**
+ * @brief Round oversized exact integer components to manageable floating-point calculator values.
+ * @param value Owned numeric value, consumed even on failure; small exact components remain exact.
+ * @param bits Guarded working precision from 53 to CALC_MAX_WORKING_PRECISION.
+ * @return Owned result released with num_destroy(), or NUM_NAN on invalid precision/allocation failure.
+ * Integers exceeding max(CALC_EXACT_INTEGER_BITS, bits) bits use the slider's maximum stored precision,
+ * or the selected custom precision when higher, with floating display metadata. Guard bits are used during
+ * arithmetic rather than appended to that stored mantissa. Components are independent; global precision is unchanged.
+ */
+number_t calc_value_bound(number_t value, unsigned bits);
+
+/**
+ * @brief Retain the stored precision of an oversized floating integer when it becomes an operand.
+ * @param value Borrowed numeric value. @param bits Caller-selected guarded working precision.
+ * @return Required working bits, including arithmetic guards, capped at CALC_MAX_WORKING_PRECISION.
+ * Ordinary operands leave bits unchanged. This query allocates nothing and does not change numerical precision.
+ */
+unsigned calc_value_precision(number_t value, unsigned bits);
+
 /** @brief Opaque numerical operation; callback and angular dispatch layout remain in the implementation. */
 typedef struct _calc_operation_t calc_operation_t;
 

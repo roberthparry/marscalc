@@ -265,7 +265,8 @@ static calc_term_t calc_parse_primary(calc_parser_t *parser)
         bool number = parser->token == CALC_TOKEN_NUMBER, integer = parser->integer;
         string_t *literal = string_new();
         bool ok = literal && string_append_bytes(literal, parser->start, parser->length) >= 0;
-        number_t value = ok ? num_create_from_text(literal) : NUM_NAN;
+        number_t value = ok ? calc_value_bound(num_create_from_text(literal), (unsigned)num_get_default_prec_bits()) :
+                             NUM_NAN;
         size_t position = ok && parser->replay ? calc_replay_source(parser->replay, string_c_str(literal), false) : 0;
         calc_term_t result = calc_term_record(parser, value, position);
         string_free(literal);

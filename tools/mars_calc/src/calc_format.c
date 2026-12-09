@@ -213,8 +213,10 @@ string_t *calc_result_present(const calc_t *calculator, calc_presentation_t pres
 static string_t *calc_real_input_text(number_t value)
 {
     number_t numerator = NUM_NAN, denominator = NUM_NAN;
-    if (!num_get_fraction_parts(value, &numerator, &denominator)) {
-        string_t *text = num_to_string(value);
+    bool approximate = !num_is_exact(value);
+    if (approximate || !num_get_fraction_parts(value, &numerator, &denominator)) {
+        int digits = (int)num_get_prec_digits(value) + 2;
+        string_t *text = approximate ? numi_format_value_text(value, 'n', digits) : num_to_string(value);
         if (text && !num_is_exact(value) && num_is_zero(value) && string_append_cstr(text, ".0") < 0) {
             string_free(text);
             return NULL;

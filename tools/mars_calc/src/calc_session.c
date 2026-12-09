@@ -333,6 +333,12 @@ static calc_t *session_read_payload(session_reader_t *reader, calc_session_view_
     if (ok && version >= 2)
         ok = session_read_replay(reader, calculator);
     ok = ok && reader->at == reader->end;
+    unsigned bits = calc_guarded_precision(precision);
+    ok = ok && calc_values_bound(&calculator->values, bits);
+    for (unsigned i = 0; ok && i < calculator->undo_count; ++i)
+        ok = calc_values_bound(calculator->undo[i], bits);
+    for (unsigned i = 0; ok && i < calculator->redo_count; ++i)
+        ok = calc_values_bound(calculator->redo[i], bits);
     if (!ok) {
         calc_free(calculator);
         return NULL;

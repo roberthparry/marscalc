@@ -222,16 +222,17 @@ static number_t replay_instruction(const calc_replay_instruction_t *instruction,
                                    const number_t *results, unsigned bits)
 {
     if (instruction->kind == CALC_REPLAY_LITERAL)
-        return num_create_from_text(instruction->text);
+        return calc_value_bound(num_create_from_text(instruction->text), bits);
     if (instruction->kind == CALC_REPLAY_CONSTANT) {
         number_t value = NUM_NAN;
         calc_constant_value(string_c_str(instruction->text), bits, &value);
         return value;
     }
     if (instruction->kind == CALC_REPLAY_FROZEN) {
-        number_t value = number_storage_decode(instruction->text), real, imaginary;
+        number_t value = calc_value_bound(number_storage_decode(instruction->text), bits), real, imaginary;
         bool exact = numi_format_borrow_parts(value, &real, &imaginary) && num_is_exact(real) && num_is_exact(imaginary);
-        if (!exact && num_get_prec_bits(value) > bits && num_set_prec_bits(&value, bits) != 0)
+        unsigned retained = calc_value_precision(value, bits);
+        if (!exact && num_get_prec_bits(value) > retained && num_set_prec_bits(&value, retained) != 0)
             num_destroy(&value);
         return value;
     }

@@ -692,7 +692,7 @@ static bool large_integer_answer(calc_display_t *display, calc_t *calculator)
     char *text = buffer_text(editor);
     number_t value = calc_result(calculator);
     ok = x && strlen(text) < 100 && strstr(text, "e+208987") &&
-         !strcmp(text, gtk_label_get_text(GTK_LABEL(x))) && answer_centred(editor) && num_is_exact(value) && ok;
+         !strcmp(text, gtk_label_get_text(GTK_LABEL(x))) && answer_centred(editor) && !num_is_exact(value) && ok;
     g_free(text);
     calc_display_hide_stack(display);
     settle();
@@ -1015,7 +1015,7 @@ int main(int argc, char **argv)
     ok = check(fraction_key_states(display, calculator),
                "The mixed-number key follows entry, cursor edits and Backspace; commits reset it and retain Frac/Dec answers") && ok;
     ok = check(large_integer_answer(display, calculator),
-               "Fibonacci at one million stays exact and has complete centred scientific output in X, Ans and Infix") && ok;
+               "Fibonacci at one million is rounded and has complete centred scientific output in X, Ans and Infix") && ok;
 done:
     gtk_window_destroy(GTK_WINDOW(window));
     calc_display_free(display);

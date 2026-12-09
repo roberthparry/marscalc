@@ -6,6 +6,8 @@
  * libmarscalc; no symbolic expression, matrix or browser dependency is required. Instances own their operands,
  * memory and bounded undo snapshots. Confine an instance to one thread at a time and do not change the process
  * default numeric precision concurrently with evaluation. Returned strings and numeric copies are caller-owned.
+ * Integer components exceeding 65536 bits (or a higher working precision) are stored as 6656-bit floating-point
+ * values, retaining a higher custom precision when selected. Display precision remains independently selectable.
  */
 #ifndef MARS_CALC_ENGINE_H
 #define MARS_CALC_ENGINE_H
@@ -39,7 +41,7 @@ enum { CALC_INPUT_LIMIT = 262144 };
 
 /** @brief Temporary answer presentation; stored values and preferences are independent of this choice. */
 typedef enum {
-    CALC_DECIMAL, /**< Ordinary decimal output, preserving exact values internally. */
+    CALC_DECIMAL, /**< Ordinary decimal output; oversized integers already use bounded floating-point storage. */
     CALC_FRACTION, /**< Proper fractions or mixed numbers, including convincing approximations; stored values are unchanged. */
     CALC_PERCENT, /**< A real proportion displayed multiplied by 100 with a percent sign. */
     CALC_DMS, /**< Degrees, minutes and seconds, interpreting the selected angular unit. */
@@ -191,7 +193,7 @@ number_t calc_result(const calc_t *calculator);
  * @note Exact integers exceeding the selected significant-digit budget use rounded scientific notation;
  * their native values and complete clipboard representations remain exact. Approximate complex components whose
  * normalised magnitude is less than 10^-d are omitted, where d is the selected decimal digit count; exact components remain.
- * components round to d significant digits. The native value and its guard bits remain unchanged, including
+ * Remaining components round to d significant digits. The native value and its guard bits remain unchanged, including
  * components omitted from the display. Caller precision is restored; clipboard output retains the stored value.
  */
 string_t *calc_value_text(number_t value, unsigned precision);
