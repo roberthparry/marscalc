@@ -198,6 +198,13 @@ unsigned calc_guarded_precision(unsigned bits)
     return bits >= 53 && bits <= 262144 ? bits + CALC_GUARD_BITS : 0;
 }
 
+/* A session replay repeats earlier accepted calculations; allow their work as well as a new transaction. */
+uint64_t calc_work_limit(const calc_t *calculator, bool replay)
+{
+    uint64_t steps = replay && calculator ? calc_replay_count(calculator->replay) : 0;
+    return (steps + 1) * CALC_OPERATION_WORK_LIMIT;
+}
+
 /* Recompute every live value from its sources before atomically publishing a new precision selection. */
 bool calc_set_precision(calc_t *calculator, unsigned bits)
 {

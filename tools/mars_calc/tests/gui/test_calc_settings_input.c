@@ -574,6 +574,9 @@ static bool session_window(Display *display, const char *executable, unsigned ac
         }
     }
     bool protected = true;
+    if (window && action == 6)
+        protected = click_header_precision(display, window, true) &&
+                    expect_precision("Whole-stack replay advances the header precision", 384);
     if (window && action == 3) {
         string_t *backup_path = fmt_string("{path}.guard", FMT(path));
         string_t *block_path = fmt_string("{path}/block", FMT(path));
@@ -668,6 +671,14 @@ static bool session_reopen(Display *display, const char *executable)
     num_destroy(&large);
     ok = ok && calc_action(source, "mr") && calc_action(restored, "mr") && session_same(source, restored);
     printf("Maximum factorial close/reopen: %s (rounded result and MS restored; ordinary compact numeric storage)\n",
+           ok ? "passed" : "failed");
+    ok = ok && calc_action(source, "clear") && calc_set_precision(source, 320);
+    for (unsigned i = 0; ok && i < 4; ++i)
+        ok = calc_enter(source, "partition(1000000)");
+    ok = ok && calc_action(source, "ms") && calc_session_save(path, source, &view) &&
+         session_window(display, executable, 6, path, &restored, &loaded) && calc_set_precision(source, 384) &&
+         session_same(source, restored);
+    printf("Whole-stack precision replay: %s (four large partition calculations; header pointer, save and reopen)\n",
            ok ? "passed" : "failed");
     calc_session_view_clear(&loaded);
     calc_session_view_clear(&view);

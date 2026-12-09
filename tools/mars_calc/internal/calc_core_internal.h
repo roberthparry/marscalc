@@ -13,6 +13,8 @@
 #ifndef MARS_SHARED_CALC_CORE_INTERNAL_H
 #define MARS_SHARED_CALC_CORE_INTERNAL_H
 
+#include <stdint.h>
+
 #include "calc_engine.h"
 
 /** @brief Private forward numeric replay list, owned by the calculator controller. */
@@ -23,6 +25,19 @@ enum { CALC_GUARD_BITS = 32, CALC_MAX_WORKING_PRECISION = 262144 + CALC_GUARD_BI
 
 /** @brief Baseline exact-integer capacity in bits; a higher working precision raises this capacity. */
 enum { CALC_EXACT_INTEGER_BITS = 65536 };
+
+/** @brief Baseline work allowance for one ordinary desktop calculator transaction. */
+enum { CALC_OPERATION_WORK_LIMIT = 10000000 };
+
+/**
+ * @brief Choose a bounded desktop work allowance for a new transaction or a session replay.
+ * @param calculator Borrowed controller, or NULL for an empty calculation.
+ * @param replay Whether the transaction may recompute saved operands, including precision changes and Undo/Redo.
+ * @return Ordinary allowance, or that allowance per retained instruction plus one new transaction when replaying.
+ * The bounded replay length keeps the calculation within uint64_t. This conservative, allocation-free query
+ * does not alter state, cancellation or deadlines; desktop callers retain the same ten-second time limit.
+ */
+uint64_t calc_work_limit(const calc_t *calculator, bool replay);
 
 /**
  * @brief Round oversized exact integer components to manageable floating-point calculator values.

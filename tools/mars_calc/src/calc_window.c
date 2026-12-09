@@ -4,8 +4,9 @@
  *
  * Buttons and keyboard entry share the C controller. A worker computes on an independent calculator clone;
  * the main thread commits it only after success, keeping cancellation and errors from damaging the live stack.
- * The display alternates ordinary entry/results and a persistent optional register grid with a pending-entry row. Tables dispatch keypad
- * actions, keyboard events and worker jobs. GTK owns widget lifetimes; each task retains the window until completion.
+ * The display alternates ordinary entry/results and a persistent optional register grid with a pending-entry row.
+ * Tables dispatch keypad actions, keyboard events and worker jobs, identifying jobs which may replay earlier work.
+ * GTK owns widget lifetimes; each task retains the window until completion.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -297,21 +298,26 @@ static bool calc_job_precision(calc_job_t *job)
     return true;
 }
 
+/* Control jobs include Undo/Redo; both they and precision jobs may replay the whole retained calculation. */
+static const struct {
+    bool (*run)(calc_job_t *job);
+    bool replay;
+} calc_jobs[] = {
+    [CALC_JOB_ENTER]        = {calc_job_enter,     false},
+    [CALC_JOB_OPERATION]    = {calc_job_apply,     false},
+    [CALC_JOB_CONTROL]      = {calc_job_action,    true },
+    [CALC_JOB_FUNCTION]     = {calc_job_function,  false},
+    [CALC_JOB_PRESENTATION] = {calc_job_present,   false},
+    [CALC_JOB_CONSTANT]     = {calc_job_constant,  false},
+    [CALC_JOB_PRECISION]    = {calc_job_precision, true }
+};
+
 static bool calc_job_execute(void *data)
 {
-    static bool (*const handlers[])(calc_job_t *) = {
-        [CALC_JOB_ENTER]        = calc_job_enter,
-        [CALC_JOB_OPERATION]    = calc_job_apply,
-        [CALC_JOB_CONTROL]      = calc_job_action,
-        [CALC_JOB_FUNCTION]     = calc_job_function,
-        [CALC_JOB_PRESENTATION] = calc_job_present,
-        [CALC_JOB_CONSTANT]     = calc_job_constant,
-        [CALC_JOB_PRECISION]    = calc_job_precision,
-    };
     calc_job_t *job = data;
     if (job->reprecision && !calc_set_precision(job->work, job->precision))
         return false;
-    return (unsigned)job->kind < sizeof handlers / sizeof *handlers && handlers[job->kind](job);
+    return (unsigned)job->kind < sizeof calc_jobs / sizeof *calc_jobs && calc_jobs[job->kind].run(job);
 }
 
 static void calc_job_worker(GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
@@ -407,7 +413,7 @@ static void calc_job_finished(GObject *source, GAsyncResult *result, gpointer da
 
 static void calc_start(calc_window_t *window, calc_job_kind_t kind, const char *operation)
 {
-    if (window->busy || window->closed)
+    if (window->busy || window->closed || (unsigned)kind >= sizeof calc_jobs / sizeof *calc_jobs)
         return;
     calc_display_dismiss_error(window->display);
     if (kind != CALC_JOB_PRESENTATION && kind != CALC_JOB_PRECISION &&
@@ -450,7 +456,8 @@ static void calc_start(calc_window_t *window, calc_job_kind_t kind, const char *
         }
     }
     job->operation = string_new_with(operation);
-    computation_options_t options = {.work_limit = 10000000, .timeout_ms = 10000};
+    bool replay = job->reprecision || calc_jobs[kind].replay;
+    computation_options_t options = {.work_limit = calc_work_limit(window->calculator, replay), .timeout_ms = 10000};
     window->control = computation_new(&options);
     window->busy_copy = calc_copy_text(window);
     if (!job->input || !job->operation || !window->control || !window->busy_copy ||

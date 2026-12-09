@@ -4,7 +4,8 @@
  *
  * The fixture links the application's ordinary GUI objects and starts its normal entry point. Public GTK
  * geometry is published as an X11 property, allowing another test process to click the rendered precision
- * controls without assuming font metrics, decoration margins or a particular GTK release. This observer
+ * controls without assuming font metrics, decoration margins or a particular GTK release. Hit testing verifies
+ * that each observed target is the mapped button rather than an unfinished layout allocation. This observer
  * is linked only into the fixture executable; the distributed calculator contains no observation code.
  * Completed application activations are also published so remote-launch checks can wait for GTK to handle
  * activation before sending a close request to the existing window.
@@ -67,7 +68,11 @@ static void precision_positions(GtkWidget *widget, GtkWidget *window, double dx,
         unsigned index = label && !strcmp(label, "−") ? 0 : label && !strcmp(label, "+") ? 1 : 2;
         graphene_rect_t bounds;
         if (index < 2 && gtk_widget_compute_bounds(widget, window, &bounds) &&
-            bounds.size.width > 0 && bounds.size.height > 0) {
+            gtk_widget_get_mapped(widget) && bounds.size.width > 0 && bounds.size.height > 0) {
+            GtkWidget *picked = gtk_widget_pick(window, bounds.origin.x + bounds.size.width / 2,
+                                               bounds.origin.y + bounds.size.height / 2, GTK_PICK_INSENSITIVE);
+            if (!picked || (picked != widget && !gtk_widget_is_ancestor(picked, widget)))
+                return;
             positions[index * 2] = (unsigned long)lround(bounds.origin.x + bounds.size.width / 2 + dx);
             positions[index * 2 + 1] = (unsigned long)lround(bounds.origin.y + bounds.size.height / 2 + dy);
             *found |= 1u << index;
