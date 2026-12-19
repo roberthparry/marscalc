@@ -541,6 +541,15 @@ qcomplex_t qc_zetainv(qcomplex_t y)
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
+/* Refine the height-selected preimage before rounding its Cartesian components once. */
+qcomplex_t qc_zetainvn(qcomplex_t y, qcomplex_t n)
+{
+    NUM_SCOPE(scope);
+    number_t target = num_as_complex_prec(num_create_from_qcomplex(y), 106);
+    number_t value = num_zetainvn(target, num_create_from_qcomplex(n));
+    return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
+}
+
 /* Evaluate the Hurwitz zeta function on its principal branch. */
 qcomplex_t qc_zetah(qcomplex_t s, qcomplex_t a)
 {
@@ -663,10 +672,27 @@ qcomplex_t qc_logbeta(qcomplex_t a, qcomplex_t b)
     return qc_sub(qc_add(qc_lgamma(a), qc_lgamma(b)), qc_lgamma(qc_add(a, b)));
 }
 
+/* Use the falling product for integer orders, including complex upper arguments. */
 qcomplex_t qc_binomial(qcomplex_t a, qcomplex_t b)
 {
-    if (qf_eq(qc_imag(a), qf_from_double(0.0)) && qf_eq(qc_imag(b), qf_from_double(0.0)))
+    if (qf_eq(qc_imag(a), QF_ZERO) && qf_eq(qc_imag(b), QF_ZERO))
         return qc_make(qf_binomial(qc_real(a), qc_real(b)), QF_ZERO);
+
+    qfloat_t order = qc_real(b);
+    if (!qc_isnan(a) && !qc_isinf(a) && qf_eq(qc_imag(b), QF_ZERO) &&
+        !qf_isnan(order) && !qf_isinf(order) && qf_eq(order, qf_floor(order))) {
+        if (qf_lt(order, QF_ZERO))
+            return QC_ZERO;
+        if (qf_le(order, qf_from_double(4096.0))) {
+            unsigned count = (unsigned)qf_to_double(order);
+            qcomplex_t result = QC_ONE;
+            for (unsigned j = 0; j < count; ++j) {
+                qcomplex_t factor = qc_sub(a, qc_make(qf_from_double(j), QF_ZERO));
+                result = qc_div(qc_mul(result, factor), qc_make(qf_from_double(j + 1u), QF_ZERO));
+            }
+            return result;
+        }
+    }
 
     /* C(a,b) = Γ(a+1) / (Γ(b+1) Γ(a-b+1)) */
     qcomplex_t a1 = qc_add(a, QC_ONE);

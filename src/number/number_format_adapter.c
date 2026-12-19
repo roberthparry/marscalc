@@ -1,11 +1,12 @@
 /**
  * @file number_format_adapter.c
- * @brief Module-owned native numerical adapter for typed brace formatting.
+ * @brief Module-owned native numerical adapters for typed brace output and atomic input.
  *
  * Captures native values in the formatter's bounded opaque payload and validates this module's presentation
  * vocabulary. Rendering delegates directly to the structured native formatter, preserving precision and borrowing
  * rules without generated format strings, a global registry or dependencies on unrelated mathematical adapters.
  */
+#include <errno.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -269,4 +270,49 @@ static const fmt_adapter_t numi_fmt_adapter = {
 fmt_arg_t fmt_arg_number(number_t value)
 {
     return fmt_arg_adapter(&numi_fmt_adapter, &value, sizeof(value));
+}
+
+static bool numi_scan_parse(const string_t *text, const fmt_options_t *options, void **prepared, fmt_error_t *error)
+{
+    const char *style = options->presentation;
+    if (*style && strcmp(style, "n") && strcmp(style, "N")) {
+        *error = (fmt_error_t){FMT_ERROR_TYPE, SIZE_MAX, SIZE_MAX, "unsupported number input presentation"};
+        return false;
+    }
+    number_t *value = malloc(sizeof(*value));
+    if (!value) {
+        *error = (fmt_error_t){FMT_ERROR_MEMORY, SIZE_MAX, SIZE_MAX, "cannot stage native number input"};
+        return false;
+    }
+    *prepared = value;
+    errno = 0;
+    *value = num_create_from_text(text);
+    if (num_is_finite(*value))
+        return true;
+    *error = (fmt_error_t){errno == ENOMEM ? FMT_ERROR_MEMORY : FMT_ERROR_ARGUMENT,
+                           SIZE_MAX, SIZE_MAX, "invalid finite numerical input"};
+    return false;
+}
+
+static void numi_scan_commit(void *destination, void *prepared)
+{
+    number_t previous;
+    memcpy(&previous, destination, sizeof(previous));
+    num_destroy(&previous);
+    memcpy(destination, prepared, sizeof(previous));
+    *(number_t *)prepared = (number_t){0};
+}
+
+static void numi_scan_release(void *prepared)
+{
+    num_destroy(prepared);
+    free(prepared);
+}
+
+/* Register native numerical input without teaching the scanner about concrete numerical backends. */
+const fmt_scan_adapter_t *fmt_scan_adapter_number(void)
+{
+    static const fmt_scan_adapter_t adapter = {.size = sizeof(number_t), .parse = numi_scan_parse,
+                                              .commit = numi_scan_commit, .release = numi_scan_release};
+    return &adapter;
 }

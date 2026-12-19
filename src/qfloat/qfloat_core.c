@@ -1,9 +1,9 @@
 /**
  * @file qfloat_core.c
- * @brief Double-double construction, comparison and classification.
+ * @brief Double-double comparison, classification, rounding and decimal scaling.
  *
- * Implements value creation and common predicates, ordering and scaling helpers. This is the non-owning, by-value
- * foundation used by arithmetic and formatting code.
+ * Implements common predicates, ordering, rounding and scaling helpers. Error-free transforms, native construction
+ * and the four basic arithmetic operations belong to qfloat_basic.c, which has no general-number dependency.
  *
  * This implements fixed double-double real arithmetic for qfloat_t. Its approximately 106-bit representation
  * is not arbitrary precision or a universal accuracy guarantee.
@@ -16,71 +16,6 @@
 #define MARS_QFLOAT_INTERNAL_ACCESS
 #include "qfloat_internal.h"
 
-/* Split addition into its rounded sum and rounding residual. */
-void qf_two_sum(double a, double b, double *s, double *e)
-{
-    *s = a + b;
-    double bb = *s - a;
-    *e = (a - (*s - bb)) + (b - bb);
-}
-
-/* Split multiplication into its rounded product and rounding residual. */
-void qf_two_prod(double a, double b, double *p, double *e)
-{
-    *p = a * b;
-    *e = fma(a, b, -*p);
-}
-
-/* Recover the residual when the first addend has the larger magnitude. */
-void qf_quick_two_sum(double a, double b, double *s, double *e)
-{
-    double t = a + b;
-    *s = t;
-    *e = b - (t - a);
-}
-
-/* Split a double into leading and trailing components for Dekker arithmetic. */
-void qf_split_double(double x, double *hi, double *lo)
-{
-    double t = QF_SPLIT * x;
-    *hi = t - (t - x);
-    *lo = x - *hi;
-}
-
-/* Preserve the public TwoSum helper through the shared implementation. */
-void qf_inline_two_sum(double a, double b, double *s, double *e)
-{
-    qf_two_sum(a, b, s, e);
-}
-
-/* Preserve the public QuickTwoSum helper through the shared implementation. */
-void qf_inline_quick_two_sum(double a, double b, double *s, double *e)
-{
-    qf_quick_two_sum(a, b, s, e);
-}
-
-/* Preserve the public renormalisation helper through the shared implementation. */
-qfloat_t qf_inline_renorm(double hi, double lo)
-{
-    return qf_renorm(hi, lo);
-}
-
-qfloat_t qf_renorm(double hi, double lo)
-{
-    qfloat_t r;
-    double s, e;
-    qf_quick_two_sum(hi, lo, &s, &e);
-    r.hi = s;
-    r.lo = e;
-    return r;
-}
-
-/* Constructors */
-
-qfloat_t qf_from_double(double x)
-{
-    return (qfloat_t){x, 0.0};
-}
 
 double qf_to_double(qfloat_t x)
 {
@@ -185,10 +120,6 @@ qfloat_t qf_neg(qfloat_t x)
     return r;
 }
 
-bool qf_eq(qfloat_t a, qfloat_t b)
-{
-    return a.hi == b.hi && a.lo == b.lo;
-}
 
 bool qf_lt(qfloat_t a, qfloat_t b)
 {

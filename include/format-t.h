@@ -202,6 +202,35 @@ typedef struct {
 string_t *fmt_mask_decimal(const fmt_options_t *options, const char *digits, int point, bool negative, fmt_error_t *error);
 
 /**
+ * @brief Render an exact integer ratio from native words using a compiled numeric mask.
+ * @param options Borrowed options with non-NULL mask, valid throughout this call.
+ * @param numerator Borrowed unsigned magnitude in least-significant-word-first order; NULL only for zero count.
+ * @param numerator_count Number of readable native 64-bit numerator words; zero represents zero.
+ * @param denominator Borrowed unsigned magnitude in least-significant-word-first order; must represent non-zero.
+ * @param denominator_count Number of readable native 64-bit denominator words.
+ * @param negative Whether the non-zero ratio is negative; zero is unsigned.
+ * @param[out] error Optional diagnostic destination; failures use static messages.
+ * @return Owned text released with string_free(), or NULL for invalid input, unsupported range or allocation failure.
+ * @note Inputs need not be coprime. No numerical strings are parsed and no floating-point rounding intervenes.
+ * Words are copied synchronously and never retained or changed; independent calls are reentrant.
+ */
+string_t *fmt_mask_ratio_words(const fmt_options_t *options, const uint64_t *numerator, size_t numerator_count,
+                               const uint64_t *denominator, size_t denominator_count, bool negative,
+                               fmt_error_t *error);
+
+/**
+ * @brief Present unsigned decimal fraction components using Unicode mathematical glyphs.
+ * @param numerator Borrowed non-empty ASCII decimal magnitude, without a sign or leading zeroes except zero itself.
+ * @param denominator Borrowed non-zero ASCII decimal magnitude, without a sign or leading zeroes.
+ * @param negative Whether to prepend a minus sign; canonical zero should be passed without a sign.
+ * @return Owned string released with string_free(), or NULL for invalid components or allocation failure.
+ * A denominator of one produces ordinary integer text. Available vulgar fraction glyphs are preferred;
+ * other ratios use superscript numerator, fraction slash and subscript denominator. No reduction or
+ * numerical parsing occurs. Inputs are never retained or modified; independent calls are reentrant.
+ */
+string_t *fmt_fraction_text(const char *numerator, const char *denominator, bool negative);
+
+/**
  * @brief Check that a decimal interval cannot cross a mask condition, calendar conversion or fraction choice.
  * @param options Borrowed compiled mask options, valid throughout the call.
  * @param first_digits Borrowed unsigned decimal coefficient for one endpoint.
@@ -340,6 +369,11 @@ fmt_arg_t fmt_named(const char *name, fmt_arg_t value);
 /** @brief Internal numerical constructor selection; the number header enables its own association. */
 #define MARS_FMT_SELECT_NUM_(value, next) next
 
+#ifndef MARS_FMT_SELECT_NUM2_
+/** @brief Internal independent numerical constructor selection, enabled by its owning type header. */
+#define MARS_FMT_SELECT_NUM2_(value, next) next
+#endif
+
 #ifndef MARS_FMT_SELECT_QUANTITY_
 /** @brief Internal physical-quantity constructor selection, registered by quantity-t.h. */
 #define MARS_FMT_SELECT_QUANTITY_(value, next) next
@@ -371,10 +405,10 @@ fmt_arg_t fmt_named(const char *name, fmt_arg_t value);
 
 /** @brief Compose the enabled constructor selections; inactive hooks add no type or runtime dependency. */
 #define MARS_FMT_EXTENDED_(value) \
-    MARS_FMT_SELECT_QF_(value, MARS_FMT_SELECT_QC_(value, MARS_FMT_SELECT_NUM_(value, \
+    MARS_FMT_SELECT_QF_(value, MARS_FMT_SELECT_QC_(value, MARS_FMT_SELECT_NUM_(value, MARS_FMT_SELECT_NUM2_(value, \
     MARS_FMT_SELECT_MAT_(value, MARS_FMT_SELECT_EXPR_(value, MARS_FMT_SELECT_DATETIME_(value, \
     MARS_FMT_SELECT_EQU_(value, MARS_FMT_SELECT_TeX_(value, MARS_FMT_SELECT_TS_(value, \
-    MARS_FMT_SELECT_QUANTITY_(value, fmt_arg_pointer))))))))))
+    MARS_FMT_SELECT_QUANTITY_(value, fmt_arg_pointer)))))))))))
 
 /**
  * @brief Select a descriptor constructor for a supported C expression.
@@ -568,8 +602,38 @@ typedef enum {
     FMT_SCAN_BOOL, /**< Boolean true/false or 0/1. */
     FMT_SCAN_TEXT, /**< Writable char array, including space for its terminating NUL. */
     FMT_SCAN_STRING, /**< Initialised owned string_t pointer, replaced only after a complete successful match. */
+    FMT_SCAN_ADAPTER, /**< Module-owned staged conversion with an atomic, non-failing commit. */
     FMT_SCAN_TYPE_COUNT /**< Destination type count; never a usable type. */
 } fmt_scan_type_t;
+
+/** @brief Immutable type-owned input conversion, independent of numerical implementation types. */
+typedef struct _fmt_scan_adapter_t {
+    size_t size; /**< Complete destination object size; non-zero and fixed for this adapter. */
+    /**
+     * @brief Parse a complete captured field without changing caller-owned storage.
+     * @param text Borrowed valid UTF-8 field, unchanged and never retained.
+     * @param options Borrowed compiled field options; the adapter validates its presentation.
+     * @param[out] prepared Required destination, initially NULL; may receive owned partial state even on failure.
+     * @param[out] error Required diagnostic destination; failures use static messages.
+     * @return True with non-NULL prepared state on success; false otherwise. The scanner always calls release()
+     * for non-NULL state. Independent calls must be reentrant and must not alter the destination or other input.
+     */
+    bool (*parse)(const string_t *text, const fmt_options_t *options, void **prepared, fmt_error_t *error);
+    /**
+     * @brief Commit a completely parsed value after every field and literal has matched.
+     * @param destination Borrowed writable object of size bytes, exclusively accessible during the scan.
+     * @param prepared Owned staged state returned by parse(); release() follows this call.
+     * @return Nothing; must not allocate or fail. Release the old destination and transfer any new ownership,
+     * clearing transferred resources from prepared so release() cannot destroy them twice.
+     */
+    void (*commit)(void *destination, void *prepared);
+    /**
+     * @brief Release one successful, failed or already committed staging object.
+     * @param prepared Non-NULL owned state from parse(), never caller-owned destination storage.
+     * @return Nothing. Release all remaining resources exactly once; retain no borrowed addresses.
+     */
+    void (*release)(void *prepared);
+} fmt_scan_adapter_t;
 
 /**
  * @brief Opaque by-value scanning destination; create with SCAN() or fmt_scan_target().
@@ -595,6 +659,27 @@ struct _fmt_scan_arg_t {
  */
 fmt_scan_arg_t fmt_scan_target(const char *name, void *destination, fmt_scan_type_t type, size_t size);
 
+/**
+ * @brief Capture a writable object through its module's immutable input adapter.
+ * @param name Borrowed field name or NULL for positional scanning.
+ * @param destination Borrowed live or zero-initialised writable object; follows the adapter's ownership rules.
+ * @param adapter Borrowed immutable callbacks and size, valid throughout the scan.
+ * @return Allocation-free descriptor; never writes the destination or changes diagnostics. NULL or incomplete
+ * adapters are rejected when scanning starts. SCAN() selects registered module adapters automatically.
+ */
+fmt_scan_arg_t fmt_scan_adapted_target(const char *name, void *destination, const fmt_scan_adapter_t *adapter);
+
+#ifndef MARS_SCAN_SELECT_NUM_
+/** @brief Numerical-module input selection hook, enabled by its owning type header. */
+#define MARS_SCAN_SELECT_NUM_(value, next) next
+#endif
+#ifndef MARS_SCAN_SELECT_NUM2_
+/** @brief Independent numerical-module input selection hook, enabled by its owning type header. */
+#define MARS_SCAN_SELECT_NUM2_(value, next) next
+#endif
+/** @brief Resolve a module-owned input adapter without evaluating the destination expression. */
+#define MARS_SCAN_ADAPTER_(value) MARS_SCAN_SELECT_NUM2_(value, MARS_SCAN_SELECT_NUM_(value, NULL))
+
 /** @brief Internal writable-type selection; pointer variables cannot masquerade as character arrays. */
 #define MARS_SCAN_TYPE_(value) _Generic(&(value), \
     char *: FMT_SCAN_CHAR, signed char *: FMT_SCAN_SIGNED_CHAR, unsigned char *: FMT_SCAN_UNSIGNED_CHAR, \
@@ -606,7 +691,9 @@ fmt_scan_arg_t fmt_scan_target(const char *name, void *destination, fmt_scan_typ
     default: _Generic((value), char *: FMT_SCAN_TEXT, default: FMT_SCAN_INVALID))
 
 /** @brief Internal named destination capture; evaluates its destination address once. */
-#define MARS_SCAN_CAPTURE_(name, value) fmt_scan_target((name), &(value), MARS_SCAN_TYPE_(value), sizeof(value))
+#define MARS_SCAN_CAPTURE_(name, value) \
+    (MARS_SCAN_ADAPTER_(value) ? fmt_scan_adapted_target((name), &(value), MARS_SCAN_ADAPTER_(value)) : \
+     fmt_scan_target((name), &(value), MARS_SCAN_TYPE_(value), sizeof(value)))
 
 /** @brief Internal explicit-label capture; label tokens are not evaluated. */
 #define MARS_SCAN_BIND_(name, label, value) MARS_SCAN_CAPTURE_(name, value)
@@ -636,7 +723,8 @@ fmt_scan_arg_t fmt_scan_target(const char *name, void *destination, fmt_scan_typ
  * @note Integer presentations d, b, o, x and X select the base; types otherwise infer decimal. Char captures one
  * ASCII byte; text captures up to the next exact literal, or the remainder for a final field, including empty text.
  * Use separators between variable-length fields. No whitespace is skipped, and matching does not backtrack.
- * Floating-point, native MARS objects, output masks, padding and scanf percent syntax are not input presentations.
+ * Module-owned objects use their registered input adapter; output masks, padding and scanf percent syntax
+ * are not input presentations. Unregistered floating-point and object destinations are rejected.
  * Native string length is used directly; embedded NUL bytes are rejected as invalid structured text.
  * Reentrant with separate destinations; no inputs or compiled metadata are retained after the call.
  */

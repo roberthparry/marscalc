@@ -93,6 +93,7 @@ static const number_mpq_fraction_glyph_t number_mpq_fraction_glyphs[] = {
     {1u, 2u, "½"}, {1u, 3u, "⅓"}, {2u, 3u, "⅔"}, {1u, 4u, "¼"}, {3u, 4u, "¾"}, {1u, 5u, "⅕"},
     {2u, 5u, "⅖"}, {3u, 5u, "⅗"}, {4u, 5u, "⅘"}, {1u, 6u, "⅙"}, {5u, 6u, "⅚"}, {1u, 7u, "⅐"},
     {1u, 8u, "⅛"}, {3u, 8u, "⅜"}, {5u, 8u, "⅝"}, {7u, 8u, "⅞"}, {1u, 9u, "⅑"}, {1u, 10u, "⅒"},
+    {0u, 3u, "↉"},
 };
 
 static const char *const number_mpq_superscript_digits[] = {
@@ -213,7 +214,7 @@ static int number_mpq_parse_stacked_fraction(mpq_t value, string_cursor_t *curso
     num_text = number_mpq_decode_digit_sequence(cursor, number_mpq_superscript_digits);
     if (!num_text)
         return -1;
-    if (!string_cursor_consume(cursor, "⁄"))
+    if (!string_cursor_consume(cursor, "⁄") && !string_cursor_consume(cursor, "/"))
         goto cleanup_num;
 
     den_text = number_mpq_decode_digit_sequence(cursor, number_mpq_subscript_digits);
@@ -436,8 +437,10 @@ number_mpq_t *number_mpq_from_text(const string_t *text)
     const char *digits = string_c_str(text);
     if (*digits == '+' && digits[1] >= '0' && digits[1] <= '9')
         ++digits;
-    rc = number_mpq_text_has_ascii(text, '/') ? mpq_set_str(out->value, digits, 10)
-                                              : number_mpq_set_unicode_fraction(out->value, text);
+    bool ascii_fraction = number_mpq_text_has_ascii(text, '/');
+    rc = ascii_fraction ? mpq_set_str(out->value, digits, 10) : number_mpq_set_unicode_fraction(out->value, text);
+    if (rc != 0 && ascii_fraction)
+        rc = number_mpq_set_unicode_fraction(out->value, text);
     if (rc != 0 || mpz_sgn(mpq_denref(out->value)) == 0) {
         number_mpq_free(out);
         return NULL;

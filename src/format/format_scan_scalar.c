@@ -98,6 +98,11 @@ static void fmt_scan_commit_string(fmt_scan_slot_t *slot)
     slot->text = NULL;
 }
 
+static void fmt_scan_commit_adapter(fmt_scan_slot_t *slot)
+{
+    slot->target.adapter->commit(slot->target.destination, slot->prepared);
+}
+
 static const fmt_scan_type_info_t fmt_scan_types[FMT_SCAN_TYPE_COUNT] = {
     [FMT_SCAN_INVALID           ] = {0, FMT_SCAN_BUFFER_VALUE, 0, 0, NULL},
     [FMT_SCAN_CHAR              ] = {sizeof(char), FMT_SCAN_CHARACTER_VALUE, 0, 127, fmt_scan_commit_char},
@@ -113,7 +118,8 @@ static const fmt_scan_type_info_t fmt_scan_types[FMT_SCAN_TYPE_COUNT] = {
     [FMT_SCAN_UNSIGNED_LONG_LONG] = {sizeof(unsigned long long), FMT_SCAN_UNSIGNED_VALUE, 0, ULLONG_MAX, fmt_scan_commit_ullong},
     [FMT_SCAN_BOOL              ] = {sizeof(bool), FMT_SCAN_BOOLEAN_VALUE, 0, 1, fmt_scan_commit_bool},
     [FMT_SCAN_TEXT              ] = {0, FMT_SCAN_BUFFER_VALUE, 0, 0, fmt_scan_commit_buffer},
-    [FMT_SCAN_STRING            ] = {sizeof(string_t *), FMT_SCAN_STRING_VALUE, 0, 0, fmt_scan_commit_string}
+    [FMT_SCAN_STRING            ] = {sizeof(string_t *), FMT_SCAN_STRING_VALUE, 0, 0, fmt_scan_commit_string},
+    [FMT_SCAN_ADAPTER           ] = {0, FMT_SCAN_ADAPTER_VALUE, 0, 0, fmt_scan_commit_adapter}
 };
 
 /* Fundamental destination policies have fixed direct indices and never require a lookup scan. */

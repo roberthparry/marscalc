@@ -647,7 +647,7 @@ bool rune_is_fraction(rune_t rune)
 {
     uint32_t cp = rune_value(rune);
 
-    return (cp >= 0x00BCu && cp <= 0x00BEu) || cp == 0x2044u || (cp >= 0x2150u && cp <= 0x215Eu);
+    return (cp >= 0x00BCu && cp <= 0x00BEu) || cp == 0x2044u || (cp >= 0x2150u && cp <= 0x215Eu) || cp == 0x2189u;
 }
 
 string_t *rune_to_string(rune_t rune)

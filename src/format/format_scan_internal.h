@@ -21,6 +21,7 @@ typedef struct {
     void *destination; /**< Borrowed writable object or buffer. */
     size_t size; /**< Object size or complete buffer capacity. */
     fmt_scan_type_t type; /**< Fundamental destination type. */
+    const fmt_scan_adapter_t *adapter; /**< Borrowed immutable module conversion, or NULL for native types. */
 } fmt_scan_impl_t;
 
 /** @brief One staged conversion, owned by the current scanning call. */
@@ -29,6 +30,7 @@ typedef struct {
     intmax_t signed_value; /**< Parsed signed integer before native narrowing. */
     uintmax_t unsigned_value; /**< Parsed unsigned integer, boolean or ASCII character. */
     string_t *text; /**< Owned exact text, freed on failure or transferred to a string destination. */
+    void *prepared; /**< Owned module staging state; adapter->release frees it after failure or commit. */
     bool assigned; /**< True after this destination's one field has been successfully parsed. */
 } fmt_scan_slot_t;
 
@@ -39,7 +41,8 @@ typedef enum {
     FMT_SCAN_CHARACTER_VALUE, /**< One ASCII byte. */
     FMT_SCAN_BOOLEAN_VALUE, /**< true/false or 0/1. */
     FMT_SCAN_BUFFER_VALUE, /**< Bounded character array. */
-    FMT_SCAN_STRING_VALUE /**< Owned string pointer. */
+    FMT_SCAN_STRING_VALUE, /**< Owned string pointer. */
+    FMT_SCAN_ADAPTER_VALUE /**< Module-owned staged input conversion. */
 } fmt_scan_class_t;
 
 /** @brief Immutable native type policy, indexed directly by fmt_scan_type_t. */

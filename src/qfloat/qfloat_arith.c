@@ -1,9 +1,9 @@
 /**
  * @file qfloat_arith.c
- * @brief Double-double real arithmetic primitives.
+ * @brief Double-double powers, roots and arithmetic with native double operands.
  *
- * Implements supported elementary arithmetic, powers and roots while maintaining the high and low component
- * representation. These routines form the numerical base for higher mathematical functions.
+ * Implements powers, roots, squaring and native-double operations while maintaining the high and low component
+ * representation. The four basic binary operations and their error-free transforms belong to qfloat_basic.c.
  *
  * This implements fixed double-double real arithmetic for qfloat_t. Its approximately 106-bit representation
  * is not arbitrary precision or a universal accuracy guarantee.
@@ -15,59 +15,6 @@
 #define MARS_QFLOAT_INTERNAL_ACCESS
 #include "qfloat_internal.h"
 
-/* Add double-double values with an error-free sum and renormalisation. */
-qfloat_t qf_add(qfloat_t a, qfloat_t b)
-{
-    double s, e1, e2;
-    qf_two_sum(a.hi, b.hi, &s, &e1);
-    e2 = a.lo + b.lo + e1;
-    return qf_renorm(s, e2);
-}
-
-/* Subtract double-double values without dropping the trailing components. */
-qfloat_t qf_sub(qfloat_t a, qfloat_t b)
-{
-    double s, e1, e2;
-    qf_two_sum(a.hi, -b.hi, &s, &e1);
-    e2 = a.lo - b.lo + e1;
-    return qf_renorm(s, e2);
-}
-
-/* Recover the leading product's residual with one fused operation, then include both cross terms. */
-qfloat_t qf_mul(qfloat_t a, qfloat_t b)
-{
-    double product = a.hi * b.hi;
-    double residual = fma(a.hi, b.hi, -product) + (a.hi * b.lo + a.lo * b.hi) + a.lo * b.lo;
-    double high = product + residual;
-    return (qfloat_t){high, residual - (high - product)};
-}
-
-/* Recover the quotient residual directly with fused operations when all intermediates are safely normal. */
-qfloat_t qf_div(qfloat_t a, qfloat_t b)
-{
-    qfloat_t zero = QF_ZERO;
-
-    if (qf_eq(b, zero))
-        return QF_NAN;
-
-    double q1 = a.hi / b.hi;
-    double numerator = fabs(a.hi), denominator = fabs(b.hi);
-    if (numerator >= 0x1p-450 && numerator <= 0x1p450 &&
-        denominator >= 0x1p-450 && denominator <= 0x1p450) {
-        double residual = fma(-q1, b.hi, a.hi) + fma(-q1, b.lo, a.lo);
-        return qf_renorm(q1, residual / b.hi);
-    }
-    /* Retain the established path outside the guarded normal range and for zero or non-finite inputs. */
-    qfloat_t q1q = qf_from_double(q1);
-
-    qfloat_t qb = qf_mul(q1q, b);
-    qfloat_t r = qf_sub(a, qb);
-
-    double q2 = r.hi / b.hi;
-    qfloat_t q2q = qf_from_double(q2);
-
-    return qf_add(q1q, q2q);
-}
 
 /* Bootstrap from the first selected power, avoiding a unit multiplication and using specialised squares. */
 qfloat_t qf_pow_int(qfloat_t x, int n)

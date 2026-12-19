@@ -297,6 +297,26 @@ int number_zeta_real(mpfr_ptr out, mpfr_ptr derivative, mpfr_srcptr argument, mp
                      size_t budget, unsigned guard);
 
 /**
+ * @brief Evaluate complex Riemann zeta and optionally its analytic derivative together.
+ * @param[out] out Initialised MPC destination selecting the required precision; must not alias s.
+ * @param[out] slope Optional distinct MPC destination at the same precision, or NULL.
+ * @param s Borrowed finite exponent away from the pole, unchanged and not retained.
+ * @param rnd Rounding mode used for the final copies.
+ * @return Zero on convergence, minus one on exhausted tail bounds. Failed outputs must be discarded.
+ * Destinations remain caller-owned and require mpc_clear(); bounded shared coefficient caches are thread-safe.
+ */
+int number_mpc_zeta_pair(mpc_ptr out, mpc_ptr slope, mpc_srcptr s, mpc_rnd_t rnd);
+
+/**
+ * @brief Refine a height-ordered, non-real inverse of Riemann zeta.
+ * @param target Borrowed finite target; its effective precision selects the result precision.
+ * @param index Non-zero ordinal: positive above the real axis, negative below it.
+ * @return Owned complex result, released with num_destroy(), or NaN on unresolved ordering,
+ * convergence, resource or cooperative cancellation failure. Inputs and global precision remain unchanged.
+ */
+number_t number_zetainvn_value(number_t target, int index);
+
+/**
  * @brief Add the Euler–Maclaurin integral, endpoint and Bernoulli tail to a finite zeta sum.
  * @param[in,out] sum Caller-owned initialised MPC accumulator containing the finite value sum.
  * @param[in,out] derivative Optional matching MPC accumulator containing the finite derivative in s.

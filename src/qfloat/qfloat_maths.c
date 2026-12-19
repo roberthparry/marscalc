@@ -1880,9 +1880,18 @@ qfloat_t qf_zeta(qfloat_t s)
 /* Evaluate the documented inverse branch and round once to double-double. */
 qfloat_t qf_zetainv(qfloat_t y)
 {
+    if (!qf_gt(y, QF_ONE)) return QF_NAN;
     NUM_SCOPE(scope);
     number_t value = num_zetainv(num_as_inexact_real_prec(num_create_from_qfloat(y), 106));
     return num_to_qfloat(value);
+}
+
+/* A height-indexed zeta preimage is non-real and cannot fit the real-only result type. */
+qfloat_t qf_zetainvn(qfloat_t y, qfloat_t n)
+{
+    (void)y;
+    (void)n;
+    return QF_NAN;
 }
 
 /* Evaluate the Hurwitz zeta function on its real principal domain. */
@@ -2348,6 +2357,20 @@ qfloat_t qf_logbeta(qfloat_t a, qfloat_t b)
 
 qfloat_t qf_binomial(qfloat_t a, qfloat_t b)
 {
+    if (!qf_isnan(a) && !qf_isinf(a) && !qf_isnan(b) && !qf_isinf(b) && qf_eq(b, qf_floor(b))) {
+        if (qf_lt(b, QF_ZERO))
+            return QF_ZERO;
+        if (qf_le(b, qf_from_double(4096.0))) {
+            unsigned count = (unsigned)qf_to_double(b);
+            qfloat_t result = QF_ONE;
+            for (unsigned j = 0; j < count; ++j) {
+                result = qf_div(qf_mul(result, qf_sub(a, qf_from_double(j))), qf_from_double(j + 1u));
+                if (qf_eq(result, QF_ZERO))
+                    break;
+            }
+            return result;
+        }
+    }
     qfloat_t one = QF_ONE;
 
     /* Compute log C(a,b) = lgamma(a+1) - lgamma(b+1) - lgamma(a-b+1) */
@@ -2362,7 +2385,12 @@ qfloat_t qf_binomial(qfloat_t a, qfloat_t b)
     qfloat_t logC = qf_sub(lg_a1, lg_b1);
     logC = qf_sub(logC, lg_amb1);
 
-    return qf_exp(logC);
+    qfloat_t result = qf_exp(logC);
+    /* lgamma stores log(abs(gamma)); restore the three reflection signs explicitly. */
+    bool negative = qf_lt(a1, QF_ZERO) && qf_lt(qf_sin(qf_mul(QF_PI, a1)), QF_ZERO);
+    negative ^= qf_lt(b1, QF_ZERO) && qf_lt(qf_sin(qf_mul(QF_PI, b1)), QF_ZERO);
+    negative ^= qf_lt(amb1, QF_ZERO) && qf_lt(qf_sin(qf_mul(QF_PI, amb1)), QF_ZERO);
+    return negative ? qf_neg(result) : result;
 }
 
 /* Beta PDF: f(x; a,b) = x^(a-1) (1-x)^(b-1) / B(a,b) */

@@ -1172,12 +1172,26 @@ number_t num_polygamma(unsigned int order, const number_t number);
 number_t num_zeta(const number_t number);
 
 /**
- * @brief Evaluate the selected inverse of zeta: y > 1; returns x > 1.
- * @param y Borrowed scalar argument; the documented real branch defines the initial inverse germ.
+ * @brief Evaluate the real inverse of zeta, falling back to the first upper non-real preimage.
+ * @param y Borrowed target. Real y > 1 selects the real exponent > 1; finite real y <= 1 selects
+ * num_zetainvn(y, 1). Non-real targets retain the continuation of the existing real inverse germ.
  * @return Owned result at the operand's effective precision; release with num_destroy().
  * NaN denotes a domain, convergence, work-limit or cancellation failure; inputs and global precision are unchanged.
  */
 number_t num_zetainv(number_t y);
+
+/**
+ * @brief Select a non-real Riemann-zeta preimage by its imaginary height at the supplied target.
+ * @param y Borrowed finite real or complex target, unchanged and not consumed.
+ * @param n Borrowed non-zero real integer. Positive indices count upper-half-plane solutions in
+ * increasing imaginary part; negative indices count lower solutions in increasing absolute height.
+ * @return Owned complex s with Re(s) > 0 and zeta(s) = y, at y's effective precision; release with
+ * num_destroy() or NUM_SCOPE. The index does not raise the target precision. Real solutions and
+ * trivial preimages with Re(s) <= 0 are excluded. Indices exceeding 512, heights exceeding 512,
+ * unresolved boundary roots or height ties, failed convergence and cancellation return NaN rather
+ * than a guessed ordinal. Scratch storage is call-local; shared mathematical coefficients are thread-safe.
+ */
+number_t num_zetainvn(number_t y, number_t n);
 
 /**
  * @brief Evaluate Riemann zeta and its first derivative together.
@@ -1573,6 +1587,15 @@ number_t num_lambert_Wm1(const number_t number);
  */
 number_t num_beta(const number_t a, const number_t b);
 number_t num_logbeta(const number_t a, const number_t b);
+/**
+ * @brief Evaluate the generalised binomial coefficient, preserving exact rational coefficients where possible.
+ * @param n Borrowed upper argument, which may be fractional, negative or complex.
+ * @param k Borrowed lower argument. Non-negative integer orders use the falling product for bounded orders;
+ * negative integer orders return zero for finite n. Other orders use the supported gamma continuation.
+ * @return Owning coefficient; release with num_destroy() or an enclosing NUM_SCOPE. Invalid or unsupported
+ * gamma continuations return NaN. Floating results retain the participating operands' precision rules.
+ * Neither input is consumed or modified; independent calls are reentrant.
+ */
 number_t num_binomial(const number_t n, const number_t k);
 number_t num_beta_pdf(const number_t x, const number_t a, const number_t b);
 number_t num_logbeta_pdf(const number_t x, const number_t a, const number_t b);
@@ -1658,6 +1681,20 @@ number_t num_invE1(number_t y);
  * or change formatting diagnostics. Native presentations and their validation are owned by this module.
  */
 fmt_arg_t fmt_arg_number(number_t value);
+
+/**
+ * @brief Obtain this module's immutable finite-number input adapter.
+ * @return Borrowed process-lifetime adapter; never free it. SCAN() selects it automatically for number_t.
+ * Accepts finite native numerical literals, including ASCII and Unicode fractions. Failed scans leave
+ * the destination unchanged; successful scans replace its unique ownership. Initialise destinations to zero
+ * or live values. Obtaining the adapter allocates nothing and changes no diagnostics; calls are reentrant.
+ */
+const fmt_scan_adapter_t *fmt_scan_adapter_number(void);
+
+#undef MARS_SCAN_SELECT_NUM_
+/** @brief Select native numerical input conversion without evaluating the destination. */
+#define MARS_SCAN_SELECT_NUM_(value, next) \
+    _Generic(&(value), number_t *: fmt_scan_adapter_number(), default: next)
 
 #undef MARS_FMT_SELECT_NUM_
 /** @brief Enable this module's constructor in FMT() without changing other type associations. */

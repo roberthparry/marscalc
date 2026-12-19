@@ -44,7 +44,7 @@ bessel_k|Bessel and Struve|2|2|2|num_bessel_K|bessel_k(order, x)|0|Modified Bess
 bessel_y|Bessel and Struve|2|2|2|num_bessel_Y|bessel_y(order, x)|0|Bessel function Y of the given order.
 beta_pdf|Probability and error functions|3|3|3|num_beta_pdf|beta_pdf(x, a, b)|0|Beta probability density at x with positive shape parameters a and b.
 beta|Gamma and beta|2|2|2|num_beta|beta(x, y)|0|Beta function B(x, y); for positive integers, (x−1)!(y−1)!/(x+y−1)!.
-binomial|Gamma and beta|2|2|2|num_binomial|binomial(x, y)|0|Binomial coefficient: the number of ways to choose y items from x.
+binomial|Gamma and beta|2|2|2|num_binomial|binomial(x, y)|0|Generalised binomial coefficient; x may be fractional, negative or complex. For integer y >= 0, evaluates x(x-1)...(x-y+1)/y!.
 bit_and|Integer and bit operations|2|2|2|num_bit_and|bit_and(x, y)|0|Bitwise AND of two integers.
 bit_length|Integer and bit operations|1|1|1|calc_bit_length|bit_length(n)|0|Number of binary digits needed for an integer.
 bit_not|Integer and bit operations|1|1|1|num_bit_not|bit_not(x)|0|Bitwise complement of an integer.
@@ -210,7 +210,10 @@ versin|Trigonometric|1|1|1|num_versin|versin(x)|11|Versed sine of an angle.
 xexp|Lambert functions|1|1|1|calc_xexp|xexp(x)|0|Multiply x by eˣ; inverted by Lambert W.
 zatahp|Zeta and polylogarithms|2|2|2|num_zatahp|zatahp(s, a)|0|Derivative of Hurwitz zeta with respect to its exponent s.
 zetah|Zeta and polylogarithms|2|2|2|num_zetah|zetah(s, a)|0|Hurwitz zeta ζ(s, a).
-zetainv|Zeta and polylogarithms|1|1|1|num_zetainv|zetainv(y)|0|Recover the real exponent s>1 whose Riemann zeta equals y>1.
+zetainv|Zeta and polylogarithms|1|1|1|num_zetainv|zetainv(y)|0|Recover real s>1 for y>1; otherwise finite real targets select the first upper non-real preimage.
+zetainvn|Zeta and polylogarithms|2|2|2|num_zetainvn|zetainvn(y, n)|0|Height-indexed non-real zeta preimage with positive real part: n=1,2,... above the axis, n=-1,-2,... below it.
+zetainv_n|Zeta and polylogarithms|2|2|2|num_zetainvn|zetainv_n(y, n)|0|Alias of zetainvn(y, n); the ordinal is a non-zero integer.
+ζₙ⁻¹|Zeta and polylogarithms|2|2|2|num_zetainvn|ζₙ⁻¹(y, n)|0|Symbolic alias of zetainvn(y, n); enter the target before the non-zero integer ordinal.
 zetapinv|Zeta and polylogarithms|1|1|1|num_zetapinv|zetapinv(y)|0|Recover the real exponent s>1 whose zeta derivative equals a negative target.
 zetap|Zeta and polylogarithms|1|1|1|num_zetap|zetap(x)|0|First derivative of Riemann zeta.
 zeta|Zeta and polylogarithms|1|1|1|num_zeta|zeta(x)|0|Riemann zeta ζ(x).

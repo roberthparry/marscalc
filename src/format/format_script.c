@@ -148,3 +148,56 @@ string_t *fmt_mask_script(string_t *text, unsigned styles, const char *prefix)
     }
     return out;
 }
+
+/* Share native mathematical fraction typography without introducing a numerical backend dependency. */
+string_t *fmt_fraction_text(const char *numerator, const char *denominator, bool negative)
+{
+    if (!numerator || !*numerator || !denominator || !*denominator ||
+        strspn(numerator, "0123456789") != strlen(numerator) ||
+        strspn(denominator, "0123456789") != strlen(denominator) ||
+        (numerator[0] == '0' && numerator[1]) || denominator[0] == '0')
+        return NULL;
+    static const char *const glyphs[11][8] = {
+        [2][1]  = "½",
+        [3][1]  = "⅓",
+        [3][2]  = "⅔",
+        [4][1]  = "¼",
+        [4][3]  = "¾",
+        [5][1]  = "⅕",
+        [5][2]  = "⅖",
+        [5][3]  = "⅗",
+        [5][4]  = "⅘",
+        [6][1]  = "⅙",
+        [6][5]  = "⅚",
+        [7][1]  = "⅐",
+        [8][1]  = "⅛",
+        [8][3]  = "⅜",
+        [8][5]  = "⅝",
+        [8][7]  = "⅞",
+        [9][1]  = "⅑",
+        [10][1] = "⅒",
+    };
+    unsigned n = numerator[1] ? 8 : (unsigned)(numerator[0] - '0');
+    unsigned d = !strcmp(denominator, "10") ? 10 :
+                 denominator[1] ? 11 : (unsigned)(denominator[0] - '0');
+    const char *glyph = n < 8 && d < 11 ? glyphs[d][n] : NULL;
+    if (glyph || !strcmp(denominator, "1")) {
+        string_t *out = string_new_with(negative ? "-" : "");
+        if (out && string_append_cstr(out, glyph ? glyph : numerator) == 0)
+            return out;
+        string_free(out);
+        return NULL;
+    }
+    string_t *top = fmt_mask_script(string_new_with(numerator), FMT_STYLE_SUPERSCRIPT, "");
+    string_t *bottom = fmt_mask_script(string_new_with(denominator), FMT_STYLE_SUBSCRIPT, "");
+    string_t *out = string_new_with(negative ? "-" : "");
+    bool ok = top && bottom && out && string_append_string(out, top) == 0 &&
+              string_append_cstr(out, "⁄") == 0 && string_append_string(out, bottom) == 0;
+    string_free(top);
+    string_free(bottom);
+    if (!ok) {
+        string_free(out);
+        return NULL;
+    }
+    return out;
+}

@@ -27,6 +27,17 @@
 string_t *numi_format_value_text(number_t value, char presentation, int precision);
 
 /**
+ * @brief Render an integer exactly unless its size makes a bounded scientific display necessary.
+ * @param value Borrowed finite real integer; never changed, retained or destroyed.
+ * @param digits Positive number of significant decimal digits for an oversized integer.
+ * @return Owned text released with string_free(), or NULL for unsuitable input, precision or allocation failure.
+ * Integers below max(65536, current working precision) bits retain their complete exact spelling. Larger
+ * integers use a temporary floating-point copy with guard bits, rounded only for display. Arithmetic and
+ * ordinary number conversions remain exact. Independent calls use local scratch storage.
+ */
+string_t *numi_format_integer_display_text(number_t value, int digits);
+
+/**
  * @brief Borrow real and imaginary components for presentation without applying the rational-size budget.
  * @param value Borrowed numeric handle; must remain alive and unchanged while either component is used.
  * @param[out] real Required destination for a borrowed real component; never destroy, retain or mutate this alias.

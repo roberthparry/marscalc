@@ -110,7 +110,7 @@ static const calc_key_t calc_shortcut_keys[CALC_SHORTCUT_KEYS] = {
     [27] = {"erfc⁻¹", "erfcinv", CALC_KEY_OPERATION},
 };
 
-static const uint8_t calc_shortcut_levels[215] = {
+static const uint8_t calc_shortcut_levels[218] = {
     [  6] = 4, /* abs */
     [ 31] = 12, /* arg */
     [ 37] = 8, /* atan2 */
@@ -146,7 +146,7 @@ static const uint8_t calc_shortcut_levels[215] = {
     [185] = 20, /* sign */
     [187] = 23, /* sinc */
     [206] = 27, /* xexp */
-    [213] = 17, /* Γ₀⁻¹ */
+    [215] = 17, /* Γ₀⁻¹ */
 };
 
 static const uint64_t calc_keypad_membership[] = {

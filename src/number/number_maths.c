@@ -1144,6 +1144,7 @@ static int number_mpfr_logbeta_mut(mpfr_t value, const mpfr_t other)
 static int number_mpfr_binomial_mut(mpfr_t value, const mpfr_t other)
 {
     mpfr_t a, b, t;
+    int sign_a, sign_b, sign_t;
     mpfr_prec_t prec = mpfr_get_prec(value);
 
     if (mpfr_get_prec(other) > prec)
@@ -1152,15 +1153,17 @@ static int number_mpfr_binomial_mut(mpfr_t value, const mpfr_t other)
     mpfr_set(a, value, MPFR_RNDN);
     mpfr_set(b, other, MPFR_RNDN);
     mpfr_add_ui(a, a, 1u, MPFR_RNDN);
-    mpfr_lngamma(value, a, MPFR_RNDN);
+    mpfr_lgamma(value, &sign_a, a, MPFR_RNDN);
     mpfr_add_ui(b, b, 1u, MPFR_RNDN);
-    mpfr_lngamma(t, b, MPFR_RNDN);
+    mpfr_lgamma(t, &sign_b, b, MPFR_RNDN);
     mpfr_sub(value, value, t, MPFR_RNDN);
     mpfr_sub(t, a, b, MPFR_RNDN);
     mpfr_add_ui(t, t, 1u, MPFR_RNDN);
-    mpfr_lngamma(t, t, MPFR_RNDN);
+    mpfr_lgamma(t, &sign_t, t, MPFR_RNDN);
     mpfr_sub(value, value, t, MPFR_RNDN);
     mpfr_exp(value, value, MPFR_RNDN);
+    if (sign_a * sign_b * sign_t < 0)
+        mpfr_neg(value, value, MPFR_RNDN);
     mpfr_clears(a, b, t, (mpfr_ptr)0);
     return 0;
 }
@@ -1227,7 +1230,10 @@ static double number_double_beta(double a, double b)
 
 static double number_double_binomial(double n, double k)
 {
-    return exp(lgamma(n + 1.0) - lgamma(k + 1.0) - lgamma(n - k + 1.0));
+    int sign_a, sign_b, sign_c;
+    double a = lgamma_r(n + 1.0, &sign_a), b = lgamma_r(k + 1.0, &sign_b);
+    double c = lgamma_r(n - k + 1.0, &sign_c);
+    return (sign_a * sign_b * sign_c < 0 ? -1.0 : 1.0) * exp(a - b - c);
 }
 
 static double number_double_beta_pdf(double x, double a, double b)
@@ -2249,7 +2255,8 @@ static unsigned long number_zeta_sum_terms(mpfr_prec_t precision, mpc_srcptr arg
     return accuracy > oscillation ? accuracy : oscillation;
 }
 
-static int number_mpc_zeta_pair(mpc_ptr out, mpc_ptr slope, mpc_srcptr s, mpc_rnd_t rnd)
+/* Evaluate a complex zeta value and optional slope through the shared bounded tail. */
+int number_mpc_zeta_pair(mpc_ptr out, mpc_ptr slope, mpc_srcptr s, mpc_rnd_t rnd)
 {
     mpfr_prec_t target = mpc_get_prec(out), work = target + 128;
     unsigned long count = number_zeta_sum_terms(target, s);
@@ -5820,8 +5827,19 @@ static double number_double_zetainv(double y)
 /* Evaluate the selected inverse with the ordinary scalar backend dispatch. */
 number_t num_zetainv(number_t y)
 {
+    if (num_is_real(y) && num_is_finite(y) && num_le(y, NUM_ONE))
+        return num_zetainvn(y, NUM_ONE);
     return number_apply_root_unary(y, number_double_zetainv, qf_zetainv, qc_zetainv,
                                      number_mpfr_zetainv_mut, number_mpc_zetainv_mut);
+}
+
+/* Select a non-real inverse by height, with an exactly integral non-zero ordinal. */
+number_t num_zetainvn(number_t y, number_t n)
+{
+    int index;
+    if (!num_is_finite(y) || !number_try_get_exact_int(n, &index) || !index)
+        return NUM_NAN;
+    return number_zetainvn_value(y, index);
 }
 
 /* Share the finite sum and analytic Euler–Maclaurin recurrence between zeta and its derivative. */
@@ -7333,6 +7351,30 @@ number_t num_logbeta(const number_t a, const number_t b)
                                                 number_mpfr_logbeta_mut, NULL);
 }
 
+static number_t number_binomial_product(number_t upper, unsigned count)
+{
+    NUM_SCOPE(scope);
+    number_t result = num_clone(NUM_ONE);
+    computation_t *control = computation_current();
+    for (unsigned j = 0; j < count; ++j) {
+        if (control && !computation_checkpoint(control, 1))
+            return number_scope_result(&scope, NUM_NAN);
+        number_t index = num_create_from_long(j), divisor = num_create_from_long(j + 1u);
+        number_t factor = num_sub(upper, index), product = num_mul(result, factor);
+        number_t next = num_div(product, divisor);
+        num_destroy(&product);
+        num_destroy(&factor);
+        num_destroy(&divisor);
+        num_destroy(&index);
+        num_destroy(&result);
+        result = next;
+        if (num_is_zero(result) || !num_is_finite(result))
+            break;
+    }
+    return number_scope_result(&scope, result);
+}
+
+/* Preserve exact coefficients and remove gamma poles for integral lower arguments. */
 number_t num_binomial(const number_t a, const number_t b)
 {
     mpz_t n;
@@ -7342,10 +7384,10 @@ number_t num_binomial(const number_t a, const number_t b)
 
     mpz_init(n);
     mpz_init(k);
-    if (number_get_exact_integer_mpz(a, n) && number_get_exact_integer_mpz(b, k) && mpz_sgn(n) >= 0 &&
-        mpz_sgn(k) >= 0 && mpz_fits_ulong_p(n) && mpz_fits_ulong_p(k)) {
+    if (number_get_exact_integer_mpz(a, n) && number_get_exact_integer_mpz(b, k) &&
+        mpz_sgn(k) >= 0 && mpz_fits_ulong_p(k)) {
         mpz_init(value);
-        mpz_bin_uiui(value, mpz_get_ui(n), mpz_get_ui(k));
+        mpz_bin_ui(value, n, mpz_get_ui(k));
         out = number_from_mpz_value(value);
         mpz_clear(value);
     }
@@ -7353,6 +7395,17 @@ number_t num_binomial(const number_t a, const number_t b)
     mpz_clear(n);
     if (!num_is_nan(out))
         return out;
+
+    if (num_is_finite(a) && num_is_real(b) && num_is_integer(b) && num_lt(b, NUM_ZERO))
+        return NUM_ZERO;
+    int count;
+    if (num_is_finite(a) && number_try_get_exact_int(b, &count)) {
+        if (count == 1)
+            return num_clone(a);
+        /* Bound the polynomial work; larger orders retain the logarithmic gamma evaluation. */
+        if (count <= 4096)
+            return number_binomial_product(a, (unsigned)count);
+    }
 
     return number_apply_binary_math_with_double(a, b, number_double_binomial, qf_binomial, qc_binomial,
                                                 number_mpfr_binomial_mut, NULL);

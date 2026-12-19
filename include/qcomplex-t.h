@@ -604,11 +604,22 @@ qcomplex_t qc_polygamma(unsigned int order, qcomplex_t z); /**< polygamma ψ⁽�
 qcomplex_t qc_zeta(qcomplex_t z);
 
 /**
- * @brief Evaluate the selected inverse of zeta: y > 1; returns x > 1.
- * @param y Borrowed scalar argument; the documented real branch defines the initial inverse germ.
+ * @brief Evaluate inverse zeta, selecting the first upper preimage outside its real branch.
+ * @param y By-value target: real y > 1 returns the real exponent > 1; finite real y <= 1 selects
+ * qc_zetainvn(y, 1). Non-real targets retain the existing inverse-germ continuation.
  * @return By-value double-double result, or NaN on domain, convergence, work-limit or cancellation failure.
  */
 qcomplex_t qc_zetainv(qcomplex_t y);
+
+/**
+ * @brief Select a non-real Riemann-zeta preimage by height at a finite target.
+ * @param y Finite target, passed by value and unchanged.
+ * @param n Non-zero real integral ordinal: positive above the real axis, negative below it.
+ * @return By-value complex double-double result with positive real part, following num_zetainvn()'s
+ * ordering and resource limits, or NaN on invalid input, unresolved ordering, convergence or cancellation.
+ * No ownership transfers and global precision is unchanged; shared coefficient caches are thread-safe.
+ */
+qcomplex_t qc_zetainvn(qcomplex_t y, qcomplex_t n);
 
 /**
  * @brief Compute the analytically continued Hurwitz zeta function.
@@ -848,7 +859,15 @@ qcomplex_t qc_gammainv(qcomplex_t z);
 qcomplex_t qc_gammainv_m1(qcomplex_t y);
 qcomplex_t qc_beta(qcomplex_t a, qcomplex_t b);                            /**< beta function */
 qcomplex_t qc_logbeta(qcomplex_t a, qcomplex_t b);                         /**< log beta */
-qcomplex_t qc_binomial(qcomplex_t a, qcomplex_t b);                        /**< binomial coefficient */
+/**
+ * @brief Evaluate a generalised complex binomial coefficient at fixed double-double precision.
+ * @param a Upper argument, passed by value, including fractional and negative real arguments.
+ * @param b Lower argument, passed by value. Bounded real integer orders use the falling product;
+ * negative integer orders return zero for finite a. Other orders use gamma continuation.
+ * @return Coefficient by value, or NaN at unsupported gamma poles. No allocation or release is required.
+ * Independent calls are reentrant and leave the supplied arguments unchanged.
+ */
+qcomplex_t qc_binomial(qcomplex_t a, qcomplex_t b);
 qcomplex_t qc_beta_pdf(qcomplex_t x, qcomplex_t a, qcomplex_t b);          /**< beta PDF */
 qcomplex_t qc_logbeta_pdf(qcomplex_t x, qcomplex_t a, qcomplex_t b);       /**< log beta PDF */
 qcomplex_t qc_normal_pdf(qcomplex_t z);                                    /**< normal PDF */

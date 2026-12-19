@@ -300,3 +300,30 @@ string_t *fmt_mask_rational(const fmt_options_t *options, mpq_srcptr value, fmt_
     mpz_clears(scaled, quotient, remainder, NULL);
     return out;
 }
+
+/* Preserve external numerical adapters' exact ratios without parsing a decimal approximation. */
+string_t *fmt_mask_ratio_words(const fmt_options_t *options, const uint64_t *numerator, size_t numerator_count,
+                               const uint64_t *denominator, size_t denominator_count, bool negative,
+                               fmt_error_t *error)
+{
+    if (!options || !options->mask || (!numerator && numerator_count) || !denominator || !denominator_count ||
+        numerator_count > SIZE_MAX / sizeof(*numerator) || denominator_count > SIZE_MAX / sizeof(*denominator)) {
+        fmt_error_set(error, FMT_ERROR_ARGUMENT, SIZE_MAX, SIZE_MAX, "mask requires readable integer ratio words");
+        return NULL;
+    }
+    mpq_t value;
+    mpq_init(value);
+    mpz_import(mpq_numref(value), numerator_count, -1, sizeof(*numerator), 0, 0, numerator);
+    mpz_import(mpq_denref(value), denominator_count, -1, sizeof(*denominator), 0, 0, denominator);
+    string_t *result = NULL;
+    if (!mpz_sgn(mpq_denref(value)))
+        fmt_error_set(error, FMT_ERROR_ARGUMENT, SIZE_MAX, SIZE_MAX, "mask ratio denominator must be non-zero");
+    else {
+        if (negative)
+            mpq_neg(value, value);
+        mpq_canonicalize(value);
+        result = fmt_mask_rational(options, value, error);
+    }
+    mpq_clear(value);
+    return result;
+}

@@ -4,6 +4,8 @@
  *
  * Renders supported number representations and implements printf-style numeric formatting. Exact and complex
  * values retain their appropriate syntax rather than being forced through double conversion.
+ * Controlled display consumers can bound exceptionally large integer text through
+ * a temporary multiprecision real without changing ordinary exact conversions.
  *
  * This belongs to number_t's shared scalar layer. Preserve exactness, precision policy and the distinction between
  * borrowed aliases and independently owned numeric values.
@@ -283,6 +285,23 @@ string_t *numi_format_value_text(number_t value, char spec, int precision)
     if (num_is_exact(value) && !number_vt(&value)->is_complex)
         return num_to_string(value);
     return number_format_inexact_text(&value, spec == 'N', precision);
+}
+
+/* Bound integer presentation without replacing the exact operand or its ordinary string conversion. */
+string_t *numi_format_integer_display_text(number_t value, int digits)
+{
+    if (digits <= 0 || (size_t)digits > (SIZE_MAX - 999u) / 3322u ||
+        !num_is_real(value) || !num_is_finite(value) || !num_is_integer(value))
+        return NULL;
+    size_t bits = num_get_default_prec_bits();
+    size_t limit = bits > 65536u ? bits : 65536u;
+    if (num_get_exponent2(value) < (long)limit)
+        return num_to_string(value);
+    size_t guarded = ((size_t)digits * 3322u + 999u) / 1000u + 32u;
+    number_t floating = num_as_inexact_real_prec(value, bits > guarded ? bits : guarded);
+    string_t *text = num_is_finite(floating) ? num_sprintf_text("%.*N", digits - 1, floating) : NULL;
+    num_destroy(&floating);
+    return text;
 }
 
 static int number_format_append_padding(string_t *out, int count, char fill)

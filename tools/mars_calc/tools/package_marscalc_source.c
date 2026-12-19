@@ -207,6 +207,7 @@ int main(int argc, char **argv)
         "src/internal/number_format_internal.h",
         "src/internal/number_internal.h",
         "src/internal/number_storage_internal.h",
+        "src/internal/number_zeta_inverse_internal.h",
         "src/internal/qcomplex_format_internal.h",
         "src/internal/qfloat_format_internal.h",
         "src/internal/qfloat_internal.h",

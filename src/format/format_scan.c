@@ -31,6 +31,24 @@ fmt_scan_arg_t fmt_scan_target(const char *name, void *destination, fmt_scan_typ
     return argument;
 }
 
+/* Capture type-owned input conversion without coupling the scanner to that module's storage. */
+fmt_scan_arg_t fmt_scan_adapted_target(const char *name, void *destination, const fmt_scan_adapter_t *adapter)
+{
+    fmt_scan_arg_t argument = {0};
+    fmt_scan_impl_t value = {.name = name, .destination = destination, .type = FMT_SCAN_ADAPTER,
+                             .size = adapter ? adapter->size : 0, .adapter = adapter};
+    memcpy(argument.storage, &value, sizeof(value));
+    return argument;
+}
+
+static string_t *fmt_scan_layout_render(const void *data, const fmt_options_t *options, fmt_error_t *error)
+{
+    (void)data;
+    (void)options;
+    (void)error;
+    return NULL;
+}
+
 static int fmt_scan_compare_regions(const void *left, const void *right)
 {
     const fmt_scan_region_t *a = left, *b = right;
@@ -40,7 +58,10 @@ static int fmt_scan_compare_regions(const void *left, const void *right)
 static fmt_arg_t fmt_scan_layout(const fmt_scan_impl_t *target, const fmt_scan_type_info_t *type)
 {
     fmt_arg_t value = fmt_arg_signed(0);
-    if (type->category == FMT_SCAN_UNSIGNED_VALUE)
+    if (type->category == FMT_SCAN_ADAPTER_VALUE) {
+        static const fmt_adapter_t adapter = {.render = fmt_scan_layout_render, .numeric = true};
+        value = fmt_arg_adapter(&adapter, NULL, 0);
+    } else if (type->category == FMT_SCAN_UNSIGNED_VALUE)
         value = fmt_arg_unsigned(0);
     else if (type->category == FMT_SCAN_BOOLEAN_VALUE)
         value = fmt_arg_bool(false);
@@ -54,10 +75,12 @@ static bool fmt_scan_options(const fmt_scan_slot_t *slot, const fmt_part_t *part
     const fmt_options_t *options = &part->options;
     const fmt_scan_type_info_t *type = fmt_scan_type_info(slot->target.type);
     static const char *const presentations[] = {"dboxX", "dboxX", "c", "sd", "s", "s"};
+    const char *style = options->presentation;
+    bool invalid_style = type->category != FMT_SCAN_ADAPTER_VALUE && *style &&
+                         (style[1] || !strchr(presentations[type->category], *style));
     if (options->alignment || options->fill != ' ' || options->sign != '-' || options->alternate ||
         options->zero || options->width || options->precision != -1 || options->mask || options->colours ||
-        options->prepared || (*options->presentation && (options->presentation[1] ||
-        !strchr(presentations[type->category], *options->presentation))))
+        options->prepared || invalid_style)
         return fmt_error_set(error, FMT_ERROR_TYPE, part->offset, part->argument, "unsupported scanning field options");
     return true;
 }
@@ -99,6 +122,7 @@ static bool fmt_scan_bytes(const char *input, size_t length, const char *pattern
     fmt_scan_region_t *regions = calloc(count ? count : 1, sizeof *regions);
     fmt_t *format = NULL;
     bool ok = false;
+    fmt_error_t diagnostic = {0};
     if (!slots || !layout || !regions) {
         fmt_error_set(error, FMT_ERROR_MEMORY, SIZE_MAX, SIZE_MAX, "cannot stage scanning destinations");
         goto done;
@@ -107,7 +131,10 @@ static bool fmt_scan_bytes(const char *input, size_t length, const char *pattern
         memcpy(&slots[i].target, arguments[i].storage, sizeof slots[i].target);
         const fmt_scan_impl_t *target = &slots[i].target;
         const fmt_scan_type_info_t *type = fmt_scan_type_info(target->type);
-        if (!type || !target->destination || !target->size || (type->size && type->size != target->size)) {
+        const fmt_scan_adapter_t *adapter = target->adapter;
+        if (!type || !target->destination || !target->size || (type->size && type->size != target->size) ||
+            (target->type == FMT_SCAN_ADAPTER && (!adapter || adapter->size != target->size ||
+             !adapter->parse || !adapter->commit || !adapter->release))) {
             fmt_error_set(error, FMT_ERROR_TYPE, SIZE_MAX, i, "invalid scanning destination type or capacity");
             goto done;
         }
@@ -148,7 +175,8 @@ static bool fmt_scan_bytes(const char *input, size_t length, const char *pattern
         if (!fmt_scan_options(slot, part, error))
             goto done;
         const fmt_scan_type_info_t *type = fmt_scan_type_info(slot->target.type);
-        bool text = type->category == FMT_SCAN_BUFFER_VALUE || type->category == FMT_SCAN_STRING_VALUE;
+        bool text = type->category == FMT_SCAN_BUFFER_VALUE || type->category == FMT_SCAN_STRING_VALUE ||
+                    type->category == FMT_SCAN_ADAPTER_VALUE;
         if (type->category != FMT_SCAN_CHARACTER_VALUE && i + 1 < format->count &&
             format->parts[i + 1].argument != SIZE_MAX) {
             fmt_error_set(error, FMT_ERROR_SYNTAX, part->offset, part->argument, "variable-length fields need a separator");
@@ -156,6 +184,15 @@ static bool fmt_scan_bytes(const char *input, size_t length, const char *pattern
         }
         if (!(text ? fmt_scan_text(slot, format, i, &cursor, end, error) : fmt_scan_scalar(slot, part, &cursor, error)))
             goto done;
+        if (type->category == FMT_SCAN_ADAPTER_VALUE) {
+            fmt_error_t conversion = {0};
+            bool parsed = slot->target.adapter->parse(slot->text, &part->options, &slot->prepared, &conversion);
+            if (!parsed || !slot->prepared) {
+                fmt_error_set(error, conversion.code ? conversion.code : FMT_ERROR_ARGUMENT, part->offset,
+                              part->argument, conversion.message ? conversion.message : "module input conversion failed");
+                goto done;
+            }
+        }
         slot->assigned = true;
     }
     if (cursor != end) {
@@ -172,13 +209,21 @@ static bool fmt_scan_bytes(const char *input, size_t length, const char *pattern
         fmt_scan_type_info(slots[i].target.type)->commit(&slots[i]);
     ok = true;
 done:
+    diagnostic = ok ? (fmt_error_t){0} : error ? *error : *fmt_last_error();
     if (slots)
-        for (size_t i = 0; i < count; ++i)
+        for (size_t i = 0; i < count; ++i) {
+            if (slots[i].prepared)
+                slots[i].target.adapter->release(slots[i].prepared);
             string_free(slots[i].text);
+        }
     fmt_free(format);
     free(regions);
     free(layout);
     free(slots);
+    if (ok)
+        fmt_error_clear(error);
+    else
+        fmt_error_set(error, diagnostic.code, diagnostic.offset, diagnostic.argument, diagnostic.message);
     return ok;
 }
 

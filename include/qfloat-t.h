@@ -7,6 +7,8 @@
  * arithmetic, comparisons, conversions, full-width uniform random sampling and mathematical functions over this type.
  * Special-function inverses retain double-double inputs and use guarded work on documented real branches.
  * Gamma and log gamma include indexed increasing and decreasing positive inverse branches.
+ * Basic construction and arithmetic have an independent binary64/libm implementation; higher
+ * numerical families may use the general number layer as documented in the module guide.
  *
  * This is fixed double-double arithmetic, not arbitrary-precision or exact rational
  * arithmetic. Use number_t when a calculation needs those facilities, or qcomplex_t
@@ -1302,6 +1304,15 @@ qfloat_t qf_zeta(qfloat_t x);
 qfloat_t qf_zetainv(qfloat_t y);
 
 /**
+ * @brief Request a height-ordered non-real inverse in the real-only interface.
+ * @param y Finite target passed by value and unchanged.
+ * @param n Non-zero integral ordinal passed by value.
+ * @return NaN because an indexed non-real preimage cannot be represented by qfloat_t; invalid indices
+ * also return NaN. Use qc_zetainvn() or num_zetainvn() to retain the complex result. No ownership transfers.
+ */
+qfloat_t qf_zetainvn(qfloat_t y, qfloat_t n);
+
+/**
  * @brief Compute the Hurwitz zeta function by analytic continuation.
  *
  * The real backend accepts a strictly positive second argument. Use qcomplex
@@ -1677,10 +1688,12 @@ qfloat_t qf_beta(qfloat_t a, qfloat_t b);
 qfloat_t qf_logbeta(qfloat_t a, qfloat_t b);
 
 /**
- * @brief Compute the binomial coefficient for two qfloat_t arguments.
- * @param a First argument.
- * @param b Second argument.
- * @return binomial coefficient (double-double precision).
+ * @brief Evaluate a generalised real binomial coefficient at fixed double-double precision.
+ * @param a Upper argument, passed by value; fractional and negative values are supported.
+ * @param b Lower argument, passed by value. Bounded non-negative integer orders use a falling product;
+ * negative integer orders return zero for finite a. Other orders use signed logarithmic gamma continuation.
+ * @return Coefficient by value, or NaN for an unsupported gamma pole. No allocation or release is required.
+ * Independent calls are reentrant and do not modify either argument.
  */
 qfloat_t qf_binomial(qfloat_t a, qfloat_t b);
 
