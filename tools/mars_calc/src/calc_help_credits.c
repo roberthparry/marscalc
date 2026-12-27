@@ -1,6 +1,6 @@
 /**
  * @file calc_help_credits.c
- * @brief Group the calculator's numerical, desktop, supporting-library, data and artwork credits.
+ * @brief Group the calculator's native numerical engine, desktop, supporting-library, data and artwork credits.
  *
  * Populates the native About dialog with readable project roles and upstream links. A short artwork entry
  * points to the distributed notice, which retains the source credit lines for the decorative vector adaptations.
@@ -15,9 +15,7 @@ void calc_help_about_add_credits(GtkAboutDialog *about)
 {
     g_return_if_fail(GTK_IS_ABOUT_DIALOG(about));
     const char *numerical[] = {
-        "GNU GMP — exact integers (mpz) and rational fractions (mpq)\nhttps://gmplib.org/",
-        "GNU MPFR — multiprecision real floating-point arithmetic\nhttps://www.mpfr.org/",
-        "GNU MPC — multiprecision complex floating-point arithmetic\nhttps://www.multiprecision.org/mpc/",
+        "MARS — native exact and multiprecision arithmetic",
         NULL
     };
     const char *desktop[] = {
@@ -47,7 +45,7 @@ void calc_help_about_add_credits(GtkAboutDialog *about)
         "Full source attributions are in the copyright notice supplied with Marscalc.",
         NULL
     };
-    gtk_about_dialog_add_credit_section(about, "Numerical libraries", numerical);
+    gtk_about_dialog_add_credit_section(about, "Numerical engine", numerical);
     gtk_about_dialog_add_credit_section(about, "Desktop and graphics", desktop);
     gtk_about_dialog_add_credit_section(about, "Supporting libraries", support);
     gtk_about_dialog_add_credit_section(about, "Data and standards", data);

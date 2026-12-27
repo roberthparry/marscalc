@@ -96,9 +96,9 @@ static int fx_compare(const char *a, int ap, bool an, const char *b, int bp, boo
 }
 
 static bool fx_condition_matches(const fmt_mask_section_t *section, const char *digits, int point, bool negative,
-                                 mpq_srcptr exact)
+                                 const number_t *exact)
 {
-    int comparison = exact ? fmt_mask_ratio_compare(exact, section) :
+    int comparison = exact ? fmt_mask_ratio_compare(*exact, section) :
                             fx_compare(digits, point, negative, section->threshold, section->threshold_point,
                                        section->threshold_negative);
     comparison = (comparison > 0) - (comparison < 0);
@@ -107,9 +107,9 @@ static bool fx_condition_matches(const fmt_mask_section_t *section, const char *
 }
 
 static const fmt_mask_section_t *fx_select(const fmt_mask_t *plan, const char *digits, int point,
-                                           bool negative, mpq_srcptr exact, bool *automatic_sign)
+                                           bool negative, const number_t *exact, bool *automatic_sign)
 {
-    bool zero = exact ? mpq_sgn(exact) == 0 : fx_zero(digits);
+    bool zero = exact ? num_is_zero(*exact) : fx_zero(digits);
     bool conditions = plan->section[0].condition || (plan->sections > 1u && plan->section[1].condition);
     *automatic_sign = false;
     if (conditions) {
@@ -224,7 +224,7 @@ string_t *fmt_mask_decimal(const fmt_options_t *options,
 
 /* Exact rational adapters share selection and ordinary rendering with coefficient-based adapters. */
 string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digits, int point, bool negative,
-                                mpq_srcptr exact, fmt_error_t *error)
+                                const number_t *exact, fmt_error_t *error)
 {
     if (!options || !options->mask || !digits || !*digits || strspn(digits, "0123456789") != strlen(digits))
         return fx_failure(error, FMT_ERROR_ARGUMENT,
@@ -253,14 +253,9 @@ string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digit
         goto memory;
     bool ok;
     if (section->slash != SIZE_MAX) {
-        mpq_t value;
-        mpq_init(value);
-        if (exact)
-            mpq_abs(value, exact);
-        else
-            fmt_mask_decimal_ratio(value, digits, point);
-        ok = fmt_mask_fraction(out, plan, section, value, error, &fill);
-        mpq_clear(value);
+        number_t value = exact ? num_abs(*exact) : fmt_mask_decimal_ratio(digits, point);
+        ok = num_is_valid(value) && fmt_mask_fraction(out, plan, section, value, error, &fill);
+        num_destroy(&value);
     } else if (section->general) {
         if (automatic_sign && section->first_digit == SIZE_MAX && string_append_char(out, '-') != 0)
             goto memory;

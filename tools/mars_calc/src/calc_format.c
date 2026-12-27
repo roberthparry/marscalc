@@ -19,9 +19,9 @@
 #include "format-t.h"
 #include "mars_precision.h"
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
 #define MARS_SHARED_NUMBER_FORMAT_INTERNAL_ACCESS
-#include "internal/number_format_internal.h"
+#include "number_format_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_internal.h"
 
@@ -107,6 +107,15 @@ static string_t *calc_fraction_real(number_t value, unsigned precision)
     return text ? text : calc_decimal_real(value, precision);
 }
 
+/* A rounded imaginary coefficient of one omits its digits, including an ordinary decimal-point suffix. */
+static bool displayed_unit(const char *text)
+{
+    if (*text++ != '1') return false;
+    if (!*text) return true;
+    if (*text++ != '.') return false;
+    return !text[strspn(text, "0")];
+}
+
 static string_t *calc_value_presentation(number_t value, unsigned precision, bool fraction, bool grid,
                                           unsigned *imaginary_line)
 {
@@ -132,7 +141,7 @@ static string_t *calc_value_presentation(number_t value, unsigned precision, boo
         const char *magnitude = imaginary_text ? string_c_str(imaginary_text) : "";
         if (negative && *magnitude == '-')
             ++magnitude;
-        bool unit = num_eq(visible_imaginary, negative ? NUM_NEG_ONE : NUM_ONE) || !strcmp(magnitude, "1");
+        bool unit = num_eq(visible_imaginary, negative ? NUM_NEG_ONE : NUM_ONE) || displayed_unit(magnitude);
         string_t *complex = imaginary_text ?
             fmt_string("{real}{sign}{imaginary}{unit}", FMT(real, string_c_str(text)),
                         FMT(sign, two_lines ? (negative ? "\n- " : "\n+ ") :
@@ -183,7 +192,8 @@ static string_t *calc_percent_text(const calc_t *calculator)
         bits = working;
     num_set_default_prec_bits(bits);
     number_t hundred = num_create_from_long(100), scaled = num_mul(value, hundred);
-    string_t *decimal = num_is_zero(scaled) ? num_to_string(scaled) : calc_decimal_component(scaled, selected, false);
+    string_t *decimal = num_is_zero(scaled) ? string_new_with(signbit(num_to_double(scaled)) ? "-0" : "0") :
+                                           calc_decimal_component(scaled, selected, false);
     string_t *text = decimal ? fmt_string("{decimal}%", FMT(decimal)) : NULL;
     string_free(decimal);
     num_destroy(&scaled);

@@ -59,12 +59,12 @@ static bool copy_one(const char *destination_root, const char *source_path, cons
 static bool supported_file(const char *name)
 {
     static const char *const extensions[] = {
-        ".c", ".css", ".csv", ".def", ".desktop", ".h", ".inc", ".png", ".supp", ".svg", ".txt", ".wav"
+        ".c", ".css", ".csv", ".def", ".desktop", ".h", ".inc", ".png", ".s", ".supp", ".svg", ".txt", ".wav"
     };
     const char *extension = strrchr(name, '.');
     if (!extension)
         return false;
-    /* This fixed twelve-entry set bounds the per-file check independently of repository size. */
+    /* This fixed thirteen-entry set bounds the per-file check independently of repository size. */
     for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i)
         if (!strcmp(extension, extensions[i]))
             return true;
@@ -207,7 +207,6 @@ int main(int argc, char **argv)
         "src/internal/number_format_internal.h",
         "src/internal/number_internal.h",
         "src/internal/number_storage_internal.h",
-        "src/internal/number_zeta_inverse_internal.h",
         "src/internal/qcomplex_format_internal.h",
         "src/internal/qfloat_format_internal.h",
         "src/internal/qfloat_internal.h",
@@ -218,6 +217,7 @@ int main(int argc, char **argv)
         "tools/mars_calc/tests/gui/session-bus.conf",
         "tools/mars_lab/assets/css/theme.css",
         "tools/mars_lab/assets/css/skins.css",
+        "packaging/number.mk",
         "packaging/marscalc/Makefile",
         "packaging/marscalc/control",
         "packaging/marscalc/copyright",

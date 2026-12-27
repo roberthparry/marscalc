@@ -11,7 +11,9 @@
 
 #include "number-t.h"
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
+#define MARS_NUMBER_LAMBERT_SUM_INTERNAL_ACCESS
+#include "number_lambert_sum.h"
 
 /* Bernoulli numbers use exact rational arithmetic; only the supplied argument may be inexact. */
 static number_t qdigamma_bernoulli(unsigned degree, number_t z)

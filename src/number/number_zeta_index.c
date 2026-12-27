@@ -17,20 +17,22 @@
 #include <stdlib.h>
 
 #define MARS_SHARED_NUMBER_ZETA_INVERSE_INTERNAL_ACCESS
-#include "number_zeta_inverse_internal.h"
+#include "number_zeta_inverse.h"
 
 typedef struct {
     long double complex centre;
     long double radius;
 } disk_t;
 
-enum { COEFFICIENTS = 64 };
+enum { COEFFICIENTS = 64, PROBE_LOGS = 577 };
 static long double coefficients[COEFFICIENTS];
+static long double integer_logs[PROBE_LOGS];
+static unsigned integer_factors[PROBE_LOGS];
 static bool coefficients_ready;
 static pthread_mutex_t coefficient_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t zero_lock = PTHREAD_MUTEX_INITIALIZER;
 static number_zeta_box_t zero_boxes[512];
-static size_t zero_count;
+static bool zero_known[512];
 static const long double allowance = 0x1p-46L;
 
 /* The first sixteen Bernoulli fractions are exact integer data. Higher orders use the
@@ -47,6 +49,15 @@ static bool prepare_coefficients(void)
     };
     pthread_mutex_lock(&coefficient_lock);
     if (!coefficients_ready) {
+        for (unsigned k = 1; k < PROBE_LOGS; ++k)
+            integer_logs[k] = logl(k);
+        for (unsigned prime = 2; prime < PROBE_LOGS; ++prime) {
+            if (integer_factors[prime]) continue;
+            integer_factors[prime] = prime;
+            if (prime > (PROBE_LOGS - 1u) / prime) continue;
+            for (unsigned composite = prime * prime; composite < PROBE_LOGS; composite += prime)
+                if (!integer_factors[composite]) integer_factors[composite] = prime;
+        }
         long double factorial = 1, inverse_square = 1 / (4 * acosl(-1.0L) * acosl(-1.0L));
         long double power = inverse_square;
         for (unsigned i = 1; i <= COEFFICIENTS; ++i) {
@@ -135,25 +146,30 @@ bool number_zeta_probe(const long double point[2], long double radius, const lon
     disk_t target_value = {CMPLXL(target[0], target[1]), target_radius};
     unsigned endpoint = 32 + (unsigned)ceill((fabsl(point[0]) + fabsl(point[1])) / 2);
     disk_t sum = scalar(0), derivative = scalar(0);
+    disk_t powers[PROBE_LOGS];
     for (unsigned k = 1; k < endpoint; ++k) {
-        long double logarithm = logl(k);
+        long double logarithm = integer_logs[k];
         disk_t log_value = {logarithm, inflated(allowance * fabsl(logarithm))};
-        disk_t term = exponential(negate(product(s, log_value)));
+        unsigned prime = integer_factors[k];
+        disk_t term = k == 1 ? scalar(1) : prime != k ? product(powers[prime], powers[k / prime]) :
+            exponential(negate(product(s, log_value)));
+        powers[k] = term;
         sum = add(sum, term);
-        derivative = add(derivative, negate(product(term, log_value)));
+        if (slope) derivative = add(derivative, negate(product(term, log_value)));
     }
-    long double logarithm = logl(endpoint);
+    long double logarithm = integer_logs[endpoint];
     disk_t log_value = {logarithm, inflated(allowance * fabsl(logarithm))};
     disk_t power = exponential(negate(product(s, log_value)));
     sum = add(sum, scale(power, .5L));
-    derivative = add(derivative, scale(product(power, log_value), -.5L));
+    if (slope) derivative = add(derivative, scale(product(power, log_value), -.5L));
     disk_t rising = scalar(1), rising_derivative = scalar(0), term = scalar(0);
     long double tail = INFINITY;
     unsigned degree = 0;
     for (unsigned order = 1; order <= COEFFICIENTS; ++order) {
         while (degree < 2 * order - 1) {
             disk_t factor = scale(add(s, scalar(degree)), 1.0L / endpoint);
-            rising_derivative = add(product(rising_derivative, factor), scale(rising, 1.0L / endpoint));
+            if (slope)
+                rising_derivative = add(product(rising_derivative, factor), scale(rising, 1.0L / endpoint));
             rising = product(rising, factor);
             ++degree;
         }
@@ -161,9 +177,11 @@ bool number_zeta_probe(const long double point[2], long double radius, const lon
             inflated(16 * allowance * fabsl(coefficients[order - 1]))};
         disk_t common = product(power, coefficient);
         term = product(common, rising);
-        disk_t term_derivative = product(common, add(rising_derivative, negate(product(rising, log_value))));
         sum = add(sum, term);
-        derivative = add(derivative, term_derivative);
+        if (slope) {
+            disk_t term_derivative = product(common, add(rising_derivative, negate(product(rising, log_value))));
+            derivative = add(derivative, term_derivative);
+        }
         long double denominator = point[0] - radius + 2 * order - 1;
         long double last_factor = magnitude(add(s, scalar(2 * order - 1)));
         tail = denominator > 0 ? inflated(magnitude(term) * last_factor / denominator) : INFINITY;
@@ -280,7 +298,8 @@ static int count(search_t *search, const number_zeta_box_t *box)
     return (int)nearest;
 }
 
-static bool isolate(search_t *search, const number_zeta_box_t *box, int roots, unsigned depth)
+static bool isolate(search_t *search, const number_zeta_box_t *box, int roots, unsigned depth,
+                      long double height_tolerance)
 {
     if (!roots || box->top <= 0)
         return true;
@@ -300,7 +319,7 @@ static bool isolate(search_t *search, const number_zeta_box_t *box, int roots, u
     long double width = box->right - box->left, height = box->top - box->bottom;
     /* This rectangle establishes order, not result digits. Precision-aware refinement follows
      * separately, so avoid repeatedly counting contours after disjoint heights are already available. */
-    if (roots == 1 && box->bottom > 0 && width < .25L && height < 0x1p-10L) {
+    if (roots == 1 && box->bottom > 0 && width < .25L && height < height_tolerance) {
         search->roots[search->count++] = *box;
         return true;
     }
@@ -322,7 +341,8 @@ static bool isolate(search_t *search, const number_zeta_box_t *box, int roots, u
             return false;
         if (right < 0 || left + right != roots)
             continue;
-        return isolate(search, &a, left, depth + 1) && isolate(search, &b, right, depth + 1);
+        return isolate(search, &a, left, depth + 1, height_tolerance) &&
+               isolate(search, &b, right, depth + 1, height_tolerance);
     }
     errno = ERANGE;
     return false;
@@ -333,6 +353,32 @@ static int compare_height(const void *left, const void *right)
     const number_zeta_box_t *a = left, *b = right;
     long double aa = a->bottom + a->top, bb = b->bottom + b->top;
     return aa < bb ? -1 : aa > bb;
+}
+
+/* All roots in an upper-only rectangle count towards its height order. Refine just the selected
+ * horizontal rank; earlier and later roots need no individual rectangles or numerical digits. */
+static bool select_upper(search_t *search, const number_zeta_box_t *box, int roots,
+                          unsigned index, unsigned depth)
+{
+    if (!index || index > (unsigned)roots || depth > 96) { errno = ERANGE; return false; }
+    if (roots == 1)
+        return isolate(search, box, roots, depth, .25L);
+    const long double fractions[] = {.5L, .375L, .625L, .25L, .75L};
+    for (unsigned trial = 0; trial < sizeof(fractions) / sizeof(*fractions); ++trial) {
+        number_zeta_box_t lower = *box, upper = *box;
+        lower.top = upper.bottom = box->bottom + fractions[trial] * (box->top - box->bottom);
+        if (lower.top == box->bottom || lower.top == box->top) continue;
+        int below = count(search, &lower);
+        if (search->fatal) return false;
+        if (below < 0 || below > roots) continue;
+        /* Parent and lower contours cover every outer and shared boundary segment. Additivity
+         * therefore supplies the upper count without re-evaluating an already certified contour. */
+        int above = roots - below;
+        return index <= (unsigned)below ? select_upper(search, &lower, below, index, depth + 1) :
+            select_upper(search, &upper, above, index - (unsigned)below, depth + 1);
+    }
+    errno = ERANGE;
+    return false;
 }
 
 /* A failed count is never replaced by a guessed Newton ordinal. */
@@ -358,7 +404,7 @@ bool number_zeta_indexed_box(const long double target[2], long double target_rad
     if (checkpoint && !checkpoint(checkpoint_context)) return false;
     if (zeros) {
         pthread_mutex_lock(&zero_lock);
-        bool cached = index <= zero_count;
+        bool cached = zero_known[index - 1];
         if (cached) *result = zero_boxes[index - 1];
         pthread_mutex_unlock(&zero_lock);
         if (cached) return true;
@@ -374,24 +420,30 @@ bool number_zeta_indexed_box(const long double target[2], long double target_rad
         int roots = count(&search, &box);
         if (roots < 0)
             return false;
-        search.count = 0;
-        if (!isolate(&search, &box, roots, 0))
-            return false;
-        if (search.count < index)
+        if ((unsigned)roots < index)
             continue;
-        qsort(search.roots, search.count, sizeof(*search.roots), compare_height);
-        for (size_t i = 1; i < search.count; ++i)
-            if (search.roots[i - 1].top >= search.roots[i].bottom) {
-                errno = ERANGE;
+        search.count = 0;
+        if (upper_only) {
+            if (!select_upper(&search, &box, roots, index, 0) || search.count != 1)
                 return false;
-            }
-        *result = search.roots[index - 1];
+            *result = search.roots[0];
+        } else {
+            if (!isolate(&search, &box, roots, 0, 0x1p-10L))
+                return false;
+            if (search.count < index)
+                continue;
+            qsort(search.roots, search.count, sizeof(*search.roots), compare_height);
+            for (size_t i = 1; i < search.count; ++i)
+                if (search.roots[i - 1].top >= search.roots[i].bottom) {
+                    errno = ERANGE;
+                    return false;
+                }
+            *result = search.roots[index - 1];
+        }
         if (zeros) {
             pthread_mutex_lock(&zero_lock);
-            if (search.count > zero_count) {
-                for (size_t i = 0; i < search.count; ++i) zero_boxes[i] = search.roots[i];
-                zero_count = search.count;
-            }
+            zero_boxes[index - 1] = *result;
+            zero_known[index - 1] = true;
             pthread_mutex_unlock(&zero_lock);
         }
         return true;

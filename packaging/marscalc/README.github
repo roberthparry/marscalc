@@ -98,11 +98,11 @@ repository or the source archive in the release downloads. GTK 4.12 or newer is 
 
 ## Numerical libraries and credits
 
-[GNU GMP](https://gmplib.org/) supplies exact integers and rational fractions;
-[GNU MPFR](https://www.mpfr.org/) supplies multiprecision real arithmetic, and
-[GNU MPC](https://www.multiprecision.org/mpc/) supplies complex arithmetic.
-MPZ and MPQ are interfaces within GMP, rather than separate libraries.
-MARS provides further numerical functions and calculator facilities.
+MARS supplies its own exact integer, rational, real and complex arithmetic.
+[GNU GMP](https://gmplib.org/), [GNU MPFR](https://www.mpfr.org/) and
+[GNU MPC](https://www.multiprecision.org/mpc/) remain independent references for
+developer verification and benchmarks. Earlier releases used their arithmetic
+backends; the calculator no longer requires their headers or runtime libraries.
 
 The desktop interface uses [GTK 4](https://www.gtk.org/). The application's
 **About → Credits** pages acknowledge the numerical, desktop and supporting

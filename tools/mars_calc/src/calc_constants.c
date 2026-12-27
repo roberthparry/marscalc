@@ -2,7 +2,7 @@
  * @file calc_constants.c
  * @brief Native materialisation and discovery metadata for symbolic calculator constants.
  *
- * All mathematical constants reuse the numerical library's named identities and certified MPFR evaluation.
+ * All mathematical constants reuse the numerical library's named identities and native precision-aware evaluation.
  * Static descriptions and a fully occupied seven-name symbol hash avoid decimal parsing, runtime registration
  * and cached history.
  */

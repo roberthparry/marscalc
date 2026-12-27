@@ -9,11 +9,20 @@
 
 #include "number-t.h"
 
+/* These entry points define an exactly negative real argument on the upper bank, regardless of zero sign. */
+static qcomplex_t upper_axis_argument(qcomplex_t argument)
+{
+    if (qf_eq(argument.im, QF_ZERO))
+        argument.im = QF_ZERO;
+    return argument;
+}
+
 /* Round guarded principal Bessel J to complex double-double precision. */
 qcomplex_t qc_bessel_J(qcomplex_t order, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
-    number_t value = num_bessel_J(num_create_from_qcomplex(order), num_create_from_qcomplex(argument));
+    number_t value = num_bessel_J(num_create_from_qcomplex(order),
+                                num_create_from_qcomplex(upper_axis_argument(argument)));
     return num_is_finite(value) ? qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value))) : QC_NAN;
 }
 
@@ -22,7 +31,7 @@ qcomplex_t qc_lommel_S(qcomplex_t mu, qcomplex_t nu, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
     number_t value = num_lommel_S(num_create_from_qcomplex(mu), num_create_from_qcomplex(nu),
-                                  num_create_from_qcomplex(argument));
+                                  num_create_from_qcomplex(upper_axis_argument(argument)));
     return num_is_finite(value) ? qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value))) : QC_NAN;
 }
 
@@ -30,7 +39,8 @@ qcomplex_t qc_lommel_S(qcomplex_t mu, qcomplex_t nu, qcomplex_t argument)
 qcomplex_t qc_bessel_I(qcomplex_t order, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
-    number_t value = num_bessel_I(num_create_from_qcomplex(order), num_create_from_qcomplex(argument));
+    number_t value = num_bessel_I(num_create_from_qcomplex(order),
+                                num_create_from_qcomplex(upper_axis_argument(argument)));
     if (num_is_nan(value))
         return QC_NAN;
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
@@ -50,7 +60,8 @@ qcomplex_t qc_bessel_K(qcomplex_t order, qcomplex_t argument)
 qcomplex_t qc_bessel_Y(qcomplex_t order, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
-    number_t value = num_bessel_Y(num_create_from_qcomplex(order), num_create_from_qcomplex(argument));
+    number_t value = num_bessel_Y(num_create_from_qcomplex(order),
+                                num_create_from_qcomplex(upper_axis_argument(argument)));
     qcomplex_t result = num_is_nan(value) ? QC_NAN :
                         qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 
@@ -62,7 +73,8 @@ qcomplex_t qc_bessel_Y(qcomplex_t order, qcomplex_t argument)
 qcomplex_t qc_struve_H(qcomplex_t order, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
-    number_t value = num_struve_H(num_create_from_qcomplex(order), num_create_from_qcomplex(argument));
+    number_t value = num_struve_H(num_create_from_qcomplex(order),
+                                num_create_from_qcomplex(upper_axis_argument(argument)));
     if (num_is_nan(value))
         return QC_NAN;
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
@@ -72,7 +84,8 @@ qcomplex_t qc_struve_H(qcomplex_t order, qcomplex_t argument)
 qcomplex_t qc_struve_L(qcomplex_t order, qcomplex_t argument)
 {
     NUM_SCOPE(scope);
-    number_t value = num_struve_L(num_create_from_qcomplex(order), num_create_from_qcomplex(argument));
+    number_t value = num_struve_L(num_create_from_qcomplex(order),
+                                num_create_from_qcomplex(upper_axis_argument(argument)));
     if (num_is_nan(value))
         return QC_NAN;
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));

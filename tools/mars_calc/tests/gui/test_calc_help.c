@@ -97,8 +97,31 @@ static bool has_text(GtkWidget *widget, const char *text)
 {
     if (!widget) return false;
     if (GTK_IS_LABEL(widget) && strstr(gtk_label_get_text(GTK_LABEL(widget)), text)) return true;
+    if (GTK_IS_TEXT_VIEW(widget)) {
+        GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(widget));
+        GtkTextIter start, end;
+        gtk_text_buffer_get_bounds(buffer, &start, &end);
+        char *content = gtk_text_buffer_get_text(buffer, &start, &end, false);
+        bool found = content && strstr(content, text);
+        g_free(content);
+        if (found) return true;
+    }
     for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
         if (has_text(child, text)) return true;
+    return false;
+}
+
+/* The native About switcher has only its three page buttons; select them as a user would. */
+static bool about_tab(GtkWindow *about, const char *caption)
+{
+    GtkWidget *tabs = find_name(GTK_WIDGET(about), "marscalc-about-tabs");
+    for (GtkWidget *button = tabs ? gtk_widget_get_first_child(tabs) : NULL; button;
+         button = gtk_widget_get_next_sibling(button)) {
+        if (!GTK_IS_TOGGLE_BUTTON(button) || !has_text(button, caption)) continue;
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(button), true);
+        settle();
+        return gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(button));
+    }
     return false;
 }
 
@@ -1050,11 +1073,21 @@ int main(int argc, char **argv)
                    !g_strcmp0(gtk_about_dialog_get_copyright(GTK_ABOUT_DIALOG(about)), "Copyright © 2026 Rob Parry") &&
                    !g_strcmp0(gtk_about_dialog_get_program_name(GTK_ABOUT_DIALOG(about)), "Mars Desktop Calculator") &&
                    gtk_about_dialog_get_version(GTK_ABOUT_DIALOG(about))[0] && details &&
-                   strstr(details, "Executable:") && strstr(details, "libmarscalc") &&
-                   strstr(details, "GNU GMP") && strstr(details, "GNU MPFR") && strstr(details, "GNU MPC");
+                   strstr(details, "Executable:") && strstr(details, "MARS (libmarscalc)") &&
+                   strstr(details, "Arithmetic: exact integers and fractions; multiprecision real and complex values") &&
+                   !strstr(details, "GNU GMP") && !strstr(details, "GNU MPFR") && !strstr(details, "GNU MPC");
     }
-    ok = check(about_ok, "About identifies the build, executable, numerical libraries and licence") && ok;
+    ok = check(about_ok, "About identifies the build, executable, native numerical engine and licence") && ok;
     if (about_ok) {
+        ok = check(about_tab(about, "Credits") && has_text(GTK_WIDGET(about), "Numerical engine") &&
+                   has_text(GTK_WIDGET(about), "MARS — native exact and multiprecision arithmetic") &&
+                   has_text(GTK_WIDGET(about), "GTK 4") && has_text(GTK_WIDGET(about), "GNU libunistring") &&
+                   !has_text(GTK_WIDGET(about), "GNU GMP") && !has_text(GTK_WIDGET(about), "GNU MPFR") &&
+                   !has_text(GTK_WIDGET(about), "GNU MPC"),
+                   "Credits identify the native engine and current libraries without development-only references") && ok;
+        ok = check(about_tab(about, "System") && has_text(GTK_WIDGET(about), "MARS (libmarscalc)") &&
+                   has_text(GTK_WIDGET(about), "Arithmetic: exact integers and fractions") && about_tab(about, "About"),
+                   "System names native arithmetic and the About tabs remain navigable") && ok;
         GtkWidget *tabs = find_name(GTK_WIDGET(about), "marscalc-about-tabs");
         GtkWidget *focus = gtk_window_get_focus(about);
         ok = check(tabs && focus && gtk_widget_is_ancestor(focus, tabs) && labels_unselected(GTK_WIDGET(about)),
@@ -1123,6 +1156,9 @@ int main(int argc, char **argv)
         settle();
         ok = check(image(GTK_WIDGET(guide), argv[2], "help") && image(GTK_WIDGET(about), argv[2], "about"),
                    "Guide screenshots use the actual native Help and About windows") && ok;
+        ok = check(about_tab(about, "Credits") && image(GTK_WIDGET(about), argv[2], "about-credits") &&
+                   about_tab(about, "System") && image(GTK_WIDGET(about), argv[2], "about-system") &&
+                   about_tab(about, "About"), "About screenshots show the current numerical credits and system details") && ok;
         g_action_group_activate_action(G_ACTION_GROUP(parent), "shortcuts", NULL);
         settle();
         ok = check(image(GTK_WIDGET(guide), argv[2], "shortcuts"), "Keyboard shortcuts screenshot uses the native grid") && ok;

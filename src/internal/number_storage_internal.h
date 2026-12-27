@@ -19,8 +19,9 @@
  * @brief Encode a finite numeric value without rounding, expression evaluation or locale-dependent text.
  * @param value Borrowed value, including exact fractions and independently precise complex components.
  * @return Owned versioned storage record, released with string_free(), or NULL on failure or excessive size.
- * Native floating-point words, signed zeros and MPFR significands/precisions are retained. Records are intended
- * for bounded application snapshots, not mathematical display. Access the value exclusively during encoding.
+ * Complete binary values, signed zeros, significands and precisions are retained. Floating and complex values
+ * use common record categories independently of their construction. Records are intended for bounded application
+ * snapshots, not mathematical display. Access the value exclusively during encoding.
  */
 string_t *number_storage_encode(number_t value);
 
@@ -28,7 +29,8 @@ string_t *number_storage_encode(number_t value);
  * @brief Decode a bounded numeric storage record without changing the caller's working precision.
  * @param text Borrowed complete record returned by number_storage_encode(); never evaluated as an expression.
  * @return Owned finite number released with num_destroy(), or an invalid number for malformed/oversized input.
- * Accepts at most one MiB of encoded data and MPFR precision up to 1048576 bits. No ownership is transferred.
+ * Accepts at most one MiB of encoded data and precision up to 1048576 bits, including earlier machine-specific
+ * floating and complex records. No ownership is transferred.
  */
 number_t number_storage_decode(const string_t *text);
 

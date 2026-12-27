@@ -1,231 +1,251 @@
 /**
  * @file number_fraction_format.c
- * @brief Bounded rational reconstruction for explicit numerical fraction presentation.
+ * @brief Bounded native rational reconstruction for explicit fraction presentation.
  *
- * Formats exact rational operands directly and checks inferred candidates against native real values without reparsing
- * the stored operand. Continued fractions identify small ratios; a linear repetition check also recognises groups
- * continuing to the selected decimal boundary. Optional mixed-number output uses exact quotient and remainder operations.
- * Every candidate is checked against the original binary value at the full selected precision. Large decimal
- * denominators and weak accidental matches are rejected. Only text is returned: values, replay sources and
- * the calling thread's precision remain unchanged. Calculator formatting uses the controlled number facade.
+ * Exact values retain their complete numerator and denominator. Inexact values require either a repeated
+ * decimal suffix or a strongly separated continued-fraction convergent, checked against every stored bit.
+ * Fraction text alone changes; no operand, replay source, default precision or stored numerical value changes.
  */
+#include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "computation-t.h"
-#define MARS_SHARED_NUMBER_FORMAT_INTERNAL_ACCESS
-#include "internal/number_format_internal.h"
-#define MARS_NUMBER_INTERNAL_ACCESS
+#include "number-t.h"
+#include "string-t.h"
+#define MARS_SHARED_NUMBER_INTERNAL_ACCESS
 #include "number_internal.h"
+#define MARS_SHARED_NUMBER_FORMAT_INTERNAL_ACCESS
+#include "number_format_internal.h"
+#define MARS_NUMBER_NUMERIC_INTERNAL_ACCESS
+#include "number_numeric.h"
 
-static bool number_fraction_allowed(mpq_srcptr candidate, mpz_srcptr bound)
+typedef struct {
+    number_t numerator;
+    number_t denominator;
+    number_t tolerance_numerator;
+    number_t tolerance_denominator;
+    number_t bound;
+} fraction_check_t;
+
+static bool checkpoint(size_t work)
 {
-    mpz_srcptr denominator = mpq_denref(candidate);
-    if (mpz_cmp(denominator, bound) >= 0)
-        return false;
-    if (mpz_cmp_ui(denominator, 10000) < 0)
-        return true;
-    mpz_t remaining, factor;
-    mpz_inits(remaining, factor, NULL);
-    mpz_set_ui(factor, 2);
-    mp_bitcnt_t twos = mpz_remove(remaining, denominator, factor);
-    mpz_set_ui(factor, 5);
-    mp_bitcnt_t fives = mpz_remove(remaining, remaining, factor);
-    /* Reject long decimal denominators even after their obvious factors of two or five were cancelled. */
-    bool allowed = !twos || !fives || mpz_cmp_ui(remaining, 1) != 0;
-    mpz_clears(remaining, factor, NULL);
-    return allowed;
+    computation_t *control = computation_current();
+    return !control || computation_checkpoint(control, work);
 }
 
-static bool number_fraction_matches(mpq_srcptr original, mpq_srcptr candidate, mpq_srcptr tolerance,
-                                    bool require_margin, mpz_t *scratch)
+static bool fraction_allowed(number_t candidate, const fraction_check_t *check)
 {
-    mpz_mul(scratch[0], mpq_numref(original), mpq_denref(candidate));
-    mpz_mul(scratch[1], mpq_denref(original), mpq_numref(candidate));
-    mpz_sub(scratch[0], scratch[0], scratch[1]);
-    mpz_abs(scratch[0], scratch[0]);
-    mpz_mul(scratch[1], scratch[0], mpq_denref(tolerance));
-    mpz_mul_ui(scratch[1], scratch[1], 65536);
-    mpz_mul(scratch[2], mpq_denref(original), mpq_denref(candidate));
-    mpz_mul(scratch[2], scratch[2], mpq_numref(tolerance));
-    /* Allow one final displayed decimal unit, with a tiny allowance for the guarded binary conversion. */
-    mpz_mul_ui(scratch[2], scratch[2], 65537);
-    if (mpz_cmp(scratch[1], scratch[2]) > 0)
+    NUM_SCOPE(scope);
+    number_t n = {0}, d = {0};
+    if (!number_real_fraction_parts(candidate, &n, &d) || !num_lt(d, check->bound))
+        return false;
+    if (num_lt(d, num_create_from_long(10000)))
+        return true;
+    number_t rest = {0}, remaining = {0};
+    size_t twos, fives;
+    if (num_remove_factor(d, NUM_TWO, &rest, &twos) ||
+        num_remove_factor(rest, num_create_from_long(5), &remaining, &fives))
+        return false;
+    return !twos || !fives || !num_is_one(remaining);
+}
+
+static bool fraction_matches(number_t candidate, const fraction_check_t *check, bool require_margin)
+{
+    NUM_SCOPE(scope);
+    number_t n = {0}, d = {0};
+    if (!number_real_fraction_parts(candidate, &n, &d))
+        return false;
+    number_t difference = num_abs(num_sub(num_mul(check->numerator, d), num_mul(check->denominator, n)));
+    number_t left = num_mul_long(num_mul(difference, check->tolerance_denominator), 65536);
+    number_t right = num_mul_long(num_mul(num_mul(check->denominator, d), check->tolerance_numerator), 65537);
+    if (!num_is_valid(left) || !num_is_valid(right) || num_gt(left, right))
         return false;
     if (!require_margin)
         return true;
-    /* A generic convergent of an irrational has error of order 1/q^2, rather than six extra decimal places. */
-    mpz_mul(scratch[1], scratch[0], mpq_denref(candidate));
-    mpz_mul_ui(scratch[1], scratch[1], 1000000);
-    return mpz_cmp(scratch[1], mpq_denref(original)) <= 0;
+    number_t margin = num_mul_long(num_mul(difference, d), 1000000);
+    return num_is_valid(margin) && num_le(margin, check->denominator);
 }
 
-static bool number_fraction_repetition(char *text, mpfr_exp_t exponent, bool negative, mpq_srcptr original,
-                                       mpq_ptr candidate, mpz_srcptr bound, mpq_srcptr tolerance, mpz_t *scratch)
+static number_t fraction_repetition(char *text, long exponent, bool negative, const fraction_check_t *check)
 {
-    size_t count = strlen(text);
-    size_t trailing_zeroes = 0;
-    while (trailing_zeroes < count && text[count - 1 - trailing_zeroes] == '0')
+    size_t count = strlen(text), trailing_zeroes = 0;
+    while (trailing_zeroes < count && text[count - trailing_zeroes - 1] == '0')
         ++trailing_zeroes;
-    size_t *matches = calloc(count, sizeof *matches);
-    bool found = false;
+    size_t *matches = count <= SIZE_MAX / sizeof(*matches) ? calloc(count, sizeof(*matches)) : NULL;
+    number_t result = {0};
     if (!matches || count < 6)
         goto done;
-    /* Z lengths on the reversed mantissa find repeated suffixes without a quadratic search over periods. */
     size_t left = 0, right = 0;
-    computation_t *control = computation_current();
     for (size_t i = 1; i < count; ++i) {
-        if (!(i % 1024) && control && !computation_checkpoint(control, 0))
+        if (!(i % 1024) && !checkpoint(0))
             goto done;
         if (i < right)
             matches[i] = matches[i - left] < right - i ? matches[i - left] : right - i;
         while (i + matches[i] < count && text[count - 1 - matches[i]] == text[count - 1 - i - matches[i]])
             ++matches[i];
-        if (i + matches[i] > right) {
-            left = i;
-            right = i + matches[i];
-        }
+        if (i + matches[i] > right) { left = i; right = i + matches[i]; }
     }
-    for (size_t period = 1; period < count && !found; ++period) {
-        if (!(period % 1024) && control && !computation_checkpoint(control, 0))
+    for (size_t period = 1; period < count; ++period) {
+        if (!(period % 1024) && !checkpoint(0))
             goto done;
-        size_t repeated = period + matches[period];
         if (matches[period] < 6 || period <= trailing_zeroes)
             continue;
-        size_t prefix = count - repeated;
-        /* A finite decimal's zero-filled tail supplies no evidence of a recurring fraction. */
+        NUM_SCOPE(scope);
+        size_t prefix = count - period - matches[period];
         char saved = text[prefix + period];
         text[prefix + period] = '\0';
-        mpz_set_str(mpq_numref(candidate), text, 10);
+        number_t numerator = num_create_from_base(text, 10);
         text[prefix + period] = saved;
-        mpz_set_ui(scratch[0], 0);
+        number_t initial = NUM_ZERO;
         if (prefix) {
-            saved = text[prefix];
-            text[prefix] = '\0';
-            mpz_set_str(scratch[0], text, 10);
+            saved = text[prefix]; text[prefix] = '\0';
+            initial = num_create_from_base(text, 10);
             text[prefix] = saved;
         }
-        mpz_sub(mpq_numref(candidate), mpq_numref(candidate), scratch[0]);
-        mpz_ui_pow_ui(mpq_denref(candidate), 10, period);
-        mpz_sub_ui(mpq_denref(candidate), mpq_denref(candidate), 1);
-        long scale = (long)exponent - (long)prefix;
-        mpz_ui_pow_ui(scratch[0], 10, scale < 0 ? (unsigned long)-scale : (unsigned long)scale);
-        mpz_mul(scale < 0 ? mpq_denref(candidate) : mpq_numref(candidate),
-                scale < 0 ? mpq_denref(candidate) : mpq_numref(candidate), scratch[0]);
+        numerator = num_sub(numerator, initial);
+        number_t denominator = num_sub(num_pow_int(NUM_TEN, (int)period), NUM_ONE);
+        long scale = exponent - (long)prefix;
+        if (scale < INT_MIN || scale > INT_MAX)
+            continue;
+        number_t candidate = num_mul(num_div(numerator, denominator), num_pow_int(NUM_TEN, (int)scale));
         if (negative)
-            mpz_neg(mpq_numref(candidate), mpq_numref(candidate));
-        mpq_canonicalize(candidate);
-        found = number_fraction_allowed(candidate, bound) &&
-                number_fraction_matches(original, candidate, tolerance, false, scratch);
+            candidate = num_neg(candidate);
+        if (num_is_valid(candidate) && fraction_allowed(candidate, check) && fraction_matches(candidate, check, false)) {
+            result = number_scope_result(&scope, candidate);
+            break;
+        }
     }
 done:
     free(matches);
-    return found;
+    return result;
 }
 
-static bool number_fraction_convergents(mpq_srcptr original, mpq_ptr candidate, mpz_srcptr bound,
-                                         mpq_srcptr tolerance, mpz_t *scratch)
+static number_t fraction_convergents(const fraction_check_t *check)
 {
-    mpz_t numerator, denominator, quotient, remainder, previous_top, top, next_top, previous_bottom, bottom, next_bottom;
-    mpz_inits(numerator, denominator, quotient, remainder, previous_top, top, next_top,
-               previous_bottom, bottom, next_bottom, NULL);
-    mpz_abs(numerator, mpq_numref(original));
-    mpz_set(denominator, mpq_denref(original));
-    mpz_set_ui(top, 1);
-    mpz_set_ui(previous_bottom, 1);
-    computation_t *control = computation_current();
-    bool found = false;
-    for (unsigned i = 0; i < 8192 && mpz_sgn(denominator) && !found; ++i) {
-        if (control && !computation_checkpoint(control, 1))
+    NUM_SCOPE(scope);
+    number_t n = num_abs(check->numerator), d = num_clone(check->denominator);
+    number_t previous_top = NUM_ZERO, top = NUM_ONE, previous_bottom = NUM_ONE, bottom = NUM_ZERO;
+    for (unsigned i = 0; i < 8192 && !num_is_zero(d); ++i) {
+        if (!checkpoint(1))
             break;
-        mpz_fdiv_qr(quotient, remainder, numerator, denominator);
-        mpz_mul(next_bottom, quotient, bottom);
-        mpz_add(next_bottom, next_bottom, previous_bottom);
-        if (mpz_cmp(next_bottom, bound) >= 0)
+        number_t quotient = {0}, remainder = {0};
+        if (num_divmod_round(n, d, NUMBER_FLOOR, &quotient, &remainder))
             break;
-        mpz_mul(next_top, quotient, top);
-        mpz_add(next_top, next_top, previous_top);
-        mpz_set(mpq_numref(candidate), next_top);
-        mpz_set(mpq_denref(candidate), next_bottom);
-        if (mpz_sgn(mpq_numref(original)) < 0)
-            mpz_neg(mpq_numref(candidate), mpq_numref(candidate));
-        found = number_fraction_allowed(candidate, bound) &&
-                number_fraction_matches(original, candidate, tolerance, true, scratch);
-        mpz_swap(previous_top, top);
-        mpz_swap(top, next_top);
-        mpz_swap(previous_bottom, bottom);
-        mpz_swap(bottom, next_bottom);
-        mpz_swap(numerator, denominator);
-        mpz_swap(denominator, remainder);
+        number_t product = num_mul(quotient, bottom), next_bottom = num_add(product, previous_bottom);
+        num_destroy(&product);
+        if (!num_is_valid(next_bottom) || !num_lt(next_bottom, check->bound))
+            break;
+        product = num_mul(quotient, top);
+        number_t next_top = num_add(product, previous_top);
+        num_destroy(&product);
+        number_t candidate = num_div(next_top, next_bottom);
+        if (num_sign(check->numerator) < 0) {
+            number_t signed_candidate = num_neg(candidate);
+            num_destroy(&candidate);
+            candidate = signed_candidate;
+        }
+        if (num_is_valid(candidate) && fraction_allowed(candidate, check) && fraction_matches(candidate, check, true))
+            return number_scope_result(&scope, candidate);
+        num_destroy(&candidate);
+        num_destroy(&quotient);
+        num_destroy(&n); n = d; d = remainder;
+        num_destroy(&previous_top); previous_top = top; top = next_top;
+        num_destroy(&previous_bottom); previous_bottom = bottom; bottom = next_bottom;
     }
-    mpz_clears(numerator, denominator, quotient, remainder, previous_top, top, next_top,
-                previous_bottom, bottom, next_bottom, NULL);
-    return found;
+    return (number_t){0};
 }
 
-/* Fraction rendering and reconstruction produce text only and never replace the borrowed operand. */
+static string_t *fraction_render(number_t value, bool mixed)
+{
+    NUM_SCOPE(scope);
+    if (!mixed || num_is_integer(value))
+        return num_to_string(value);
+    number_t n = {0}, d = {0};
+    if (!number_real_fraction_parts(value, &n, &d))
+        return NULL;
+    number_t magnitude = num_abs(n), whole = {0}, remainder = {0};
+    if (num_divmod_round(magnitude, d, NUMBER_TRUNCATE, &whole, &remainder))
+        return NULL;
+    if (num_is_zero(whole))
+        return num_to_string(value);
+    number_t signed_whole = num_sign(value) < 0 ? num_neg(whole) : num_clone(whole);
+    string_t *out = num_to_string(signed_whole);
+    string_t *part = num_to_string(num_div(remainder, d));
+    if (!out || !part || (!num_is_zero(remainder) && string_append_string(out, part))) {
+        string_free(out);
+        out = NULL;
+    }
+    string_free(part);
+    return out;
+}
+
+static char *fraction_decimal(number_t value, unsigned digits, long *exponent)
+{
+    numr_t real = num_real_borrow(value);
+    const numf_t *point = numr_float_borrow(&real);
+    char *text = point ? num_float_format_text(point, (int)digits - 1, true) : NULL;
+    char *marker = text ? strchr(text, 'E') : NULL;
+    if (!marker) { free(text); return NULL; }
+    char *end = NULL;
+    errno = 0;
+    long power = strtol(marker + 1, &end, 10);
+    if (errno || !end || *end || power == LONG_MAX) { free(text); return NULL; }
+    *exponent = power + 1;
+    *marker = '\0';
+    char *out = text;
+    for (const char *at = text; *at; ++at)
+        if (*at >= '0' && *at <= '9')
+            *out++ = *at;
+    *out = '\0';
+    return text;
+}
+
+/* Return text only after exact reconstruction or full-precision independent candidate checks. */
 string_t *numi_format_fraction_text(number_t value, unsigned precision, unsigned digits, bool mixed)
 {
+    NUM_SCOPE(scope);
     if (precision < 53 || precision > 262144 || digits < 17 || digits > 78914 ||
         !num_is_finite(value) || !num_is_real(value))
         return NULL;
-    string_t *(*render)(const number_mpq_t *) = mixed ? number_mpq_to_mixed_text : number_mpq_to_text;
     if (num_is_exact(value))
-        return number_kind_value(&value) == NUMBER_MPQ ? render(number_impl_const(&value)->value.mpq) : num_to_string(value);
-    computation_t *control = computation_current();
-    if (control && !computation_checkpoint(control, 0))
+        return fraction_render(value, mixed);
+    if (!checkpoint(0))
         return NULL;
     number_t converted = num_as_inexact_real_prec(value, precision + 32);
-    string_t *text = NULL;
-    if (number_kind_value(&converted) != NUMBER_MPFR)
-        goto done;
-    mpfr_srcptr real = number_mpfr_value(number_impl_const(&converted)->value.mpfr);
-    if (!real || !mpfr_number_p(real))
-        goto done;
-    if (mpfr_zero_p(real)) {
-        text = string_new_with(mpfr_signbit(real) ? "-0" : "0");
-        goto done;
-    }
-    mpfr_exp_t exponent = mpfr_get_exp(real);
-    if (exponent > (long)precision || exponent < -(long)precision)
-        goto done;
-    mpfr_exp_t decimal_exponent;
-    char *buffer = mpfr_get_str(NULL, &decimal_exponent, 10, digits, real, MPFR_RNDN);
+    if (!num_is_finite(converted))
+        return NULL;
+    numr_t real = num_real_borrow(converted);
+    if (num_is_zero(converted))
+        return string_new_with(numr_signbit(&real) ? "-0" : "0");
+    long binary_exponent = num_get_exponent2(converted);
+    if (binary_exponent > (long)precision || binary_exponent < -(long)precision)
+        return NULL;
+    long exponent;
+    char *buffer = fraction_decimal(converted, digits, &exponent);
     if (!buffer)
-        goto done;
-    mpq_t original, candidate, tolerance;
-    mpq_inits(original, candidate, tolerance, NULL);
-    mpfr_get_q(original, real);
-    mpz_t bound, scratch[3];
-    mpz_inits(bound, scratch[0], scratch[1], scratch[2], NULL);
-    mpz_ui_pow_ui(bound, 10, 2 * digits / 3);
-    long scale = (long)digits - (long)decimal_exponent;
-    mpq_set_ui(tolerance, 1, 1);
-    mpz_ui_pow_ui(scale >= 0 ? mpq_denref(tolerance) : mpq_numref(tolerance), 10,
-                   scale >= 0 ? (unsigned long)scale : (unsigned long)-scale);
-    bool found = number_fraction_repetition(buffer + (*buffer == '-'), decimal_exponent, mpfr_signbit(real),
-                                            original, candidate, bound, tolerance, scratch);
-    if (!found && (!control || computation_checkpoint(control, 0))) {
-        /* A rounded final digit can obscure a recurring tail; truncation reveals it without lowering precision. */
-        mpfr_exp_t truncated_exponent;
-        char *truncated = mpfr_get_str(NULL, &truncated_exponent, 10, digits, real, MPFR_RNDZ);
-        if (truncated && (truncated_exponent != decimal_exponent || strcmp(truncated, buffer)))
-            found = number_fraction_repetition(truncated + (*truncated == '-'), truncated_exponent,
-                                                mpfr_signbit(real), original, candidate, bound, tolerance, scratch);
-        if (truncated)
-            mpfr_free_str(truncated);
+        return NULL;
+    fraction_check_t check = {0};
+    number_t tolerance = num_pow_int(NUM_TEN, (int)(exponent - (long)digits));
+    bool ok = number_real_fraction_parts(converted, &check.numerator, &check.denominator) &&
+              number_real_fraction_parts(tolerance, &check.tolerance_numerator, &check.tolerance_denominator);
+    check.bound = num_pow_int(NUM_TEN, (int)(2 * digits / 3));
+    number_t candidate = ok ? fraction_repetition(buffer, exponent, numr_signbit(&real), &check) : (number_t){0};
+    if (ok && !num_is_valid(candidate) && checkpoint(0)) {
+        int scale = (int)((long)digits - exponent);
+        /* Truncate the exact stored ratio, rather than rounding a new floating multiplication. */
+        number_t magnitude = num_abs(num_div(check.numerator, check.denominator));
+        number_t truncated = num_floor(num_mul(magnitude, num_pow_int(NUM_TEN, scale)));
+        char *text = num_to_c_string(truncated);
+        if (text) {
+            long truncated_exponent = (long)strlen(text) - scale;
+            candidate = fraction_repetition(text, truncated_exponent, numr_signbit(&real), &check);
+            free(text);
+        }
     }
-    if (!found)
-        found = number_fraction_convergents(original, candidate, bound, tolerance, scratch);
-    if (found && (!control || computation_checkpoint(control, 0))) {
-        number_mpq_t *fraction = number_mpq_from_mpq(candidate);
-        text = fraction ? render(fraction) : NULL;
-        number_mpq_free(fraction);
-    }
-    mpz_clears(bound, scratch[0], scratch[1], scratch[2], NULL);
-    mpq_clears(original, candidate, tolerance, NULL);
-    mpfr_free_str(buffer);
-done:
-    num_destroy(&converted);
-    return text;
+    if (ok && !num_is_valid(candidate) && checkpoint(0))
+        candidate = fraction_convergents(&check);
+    free(buffer);
+    return num_is_valid(candidate) && checkpoint(0) ? fraction_render(candidate, mixed) : NULL;
 }

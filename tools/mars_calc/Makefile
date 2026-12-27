@@ -64,9 +64,10 @@ CALC_PALETTES := tools/mars_lab/assets/css/theme.css tools/mars_lab/assets/css/s
 CALC_ICON := tools/mars_calc/assets/org.mars.marscalc.svg
 CALC_DESKTOP := tools/mars_calc/assets/org.mars.marscalc.desktop
 CALC_HEADERS := $(wildcard tools/mars_calc/include/*.h tools/mars_calc/src/*.h tools/mars_calc/internal/*.h) tools/common/mars_precision.h
-CALC_TEST_BIN := $(CALC_BUILD_DIR)/tests/test_calculator
+CALC_TEST_DIR := $(if $(filter 1,$(BENCH_REFERENCE_TESTS)),$(BUILD_DIR)/bench/reference-tests/calculator,$(CALC_BUILD_DIR)/tests)
+CALC_TEST_BIN := $(CALC_TEST_DIR)/test_calculator
 CALC_TEST_SRCS := $(sort $(wildcard tools/mars_calc/tests/*.c))
-CALC_TEST_OBJS := $(patsubst tools/mars_calc/tests/%.c,$(CALC_BUILD_DIR)/tests/%.o,$(CALC_TEST_SRCS))
+CALC_TEST_OBJS := $(patsubst tools/mars_calc/tests/%.c,$(CALC_TEST_DIR)/%.o,$(CALC_TEST_SRCS))
 CALC_TEST_SUPPORT_OBJ := $(CALC_BUILD_DIR)/calc_test_support.o
 CALC_INCLUDES := -Itools/mars_calc/include -Itools/mars_calc/internal
 CALC_TEST_HEADERS := $(wildcard tools/mars_calc/tests/*.h)
@@ -268,14 +269,14 @@ $(CALC_BIN): $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC
 	+@$(MAKE) --no-print-directory check-calculator-deps
 	$(CC) $(LDFLAGS) $(CALC_SANITIZER_FLAGS) -o $@ $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -ldl
 
-$(CALC_BUILD_DIR)/tests/%.o: tools/mars_calc/tests/%.c $(CALC_HEADERS) $(CALC_TEST_HEADERS) $(TEST_SHARED_HEADERS) tools/mars_calc/Makefile
+$(CALC_TEST_DIR)/%.o: tools/mars_calc/tests/%.c $(CALC_HEADERS) $(CALC_TEST_HEADERS) $(TEST_SHARED_HEADERS) tools/mars_calc/Makefile
 	@mkdir -p $(@D) $(@D)/.deps
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INCLUDES) $(CALC_INCLUDES) -Itools/mars_calc/tests -c $< -o $@
 
 # The shared harness uses full file/database support; the GUI itself links only libmarscalc.
 $(CALC_TEST_BIN): $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ) $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(TEST_COMMON_HELPER_OBJS) $(STATIC_LIB)
 	$(CC) $(LDFLAGS) -Wl,--wrap=fsync,--wrap=rename,--wrap=fwrite,--wrap=fclose,--wrap=fchmodat -o $@ \
-	    $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ) $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(TEST_COMMON_HELPER_OBJS) $(STATIC_LIB) $(LDLIBS)
+	    $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ) $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(TEST_COMMON_HELPER_OBJS) $(STATIC_LIB) $(LDLIBS) $(if $(filter 1,$(BENCH_REFERENCE_TESTS)),$(REFERENCE_LDLIBS))
 
 $(CALC_GUI_INPUT_TEST): tools/mars_calc/tests/gui/test_calc_settings_input.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
     $(MARSCALC_STATIC_LIB) $(CALC_HEADERS)

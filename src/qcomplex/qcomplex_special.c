@@ -10,7 +10,7 @@
 #include "number-t.h"
 #include "qcomplex-t.h"
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
 #define MARS_QCOMPLEX_INTERNAL_ACCESS
 #include "qcomplex_internal.h"
 

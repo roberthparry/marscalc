@@ -17,7 +17,7 @@
 #include "number-t.h"
 #include "qcomplex-t.h"
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
 #define MARS_SHARED_QFLOAT_INTERNAL_ACCESS
 #include "internal/qfloat_internal.h"
 #define MARS_QCOMPLEX_INTERNAL_ACCESS
@@ -86,6 +86,16 @@ qcomplex_t qc_lgammainv_m1(qcomplex_t y)
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
+static qcomplex_t qc_polygamma_asymp(unsigned int order, qcomplex_t z);
+
+/* Cotangent and squared cosecant are pi-periodic; reduce the original pole distance before multiplying by pi. */
+static qcomplex_t qc_polygamma_reflection_argument(qcomplex_t z)
+{
+    qfloat_t residual = qf_sub(qc_real(z), qf_round(qc_real(z)));
+    return qci_mul_real(qc_make(residual, qc_imag(z)), QF_PI);
+}
+
+/* Retain full double-double accuracy through the same Bernoulli family as the higher derivatives. */
 qcomplex_t qc_digamma(qcomplex_t z)
 {
     if (qf_eq(qc_imag(z), qf_from_double(0.0)))
@@ -93,36 +103,20 @@ qcomplex_t qc_digamma(qcomplex_t z)
 
     if (qf_lt(qc_real(z), qf_from_double(0.5))) {
         /* Reflection: ψ(z) = ψ(1-z) - π cot(πz) */
-        qcomplex_t pi_z = qci_mul_real(z, QF_PI);
+        qcomplex_t pi_z = qc_polygamma_reflection_argument(z);
         qcomplex_t cotpz = qc_cot(pi_z);
         return qc_sub(qc_digamma(qc_sub(QC_ONE, z)), qci_mul_real(cotpz, QF_PI));
     }
 
-    /* Shift upward until |z| >= 10 */
+    /* Shift before the full Bernoulli expansion so its omitted tail is below the component precision. */
     qcomplex_t psi = QC_ZERO;
     qcomplex_t zz = z;
-    while (qci_abs_lt(zz, qf_from_double(10.0))) {
+    while (qci_abs_lt(zz, qf_from_double(20.0))) {
         psi = qc_sub(psi, qci_inv(zz));
         zz = qc_add(zz, QC_ONE);
     }
 
-    /* Asymptotic: ψ(z) ≈ log(z) - 1/(2z) - Σ B_{2k}/(2k z^{2k}) */
-    qcomplex_t invz = qci_inv(zz);
-    qcomplex_t result = qc_sub(qc_log(zz), qci_mul_double(invz, 0.5));
-
-    qcomplex_t z2 = qci_sqr(invz);
-    qcomplex_t z4 = qci_sqr(z2);
-    qcomplex_t z6 = qc_mul(z4, z2);
-    qcomplex_t z8 = qc_mul(z6, z2);
-    qcomplex_t z10 = qc_mul(z8, z2);
-
-    result = qc_sub(result, qci_mul_real(qci_mul_double(z2, 0.5), QFI_BERNOULLI_B2));
-    result = qc_sub(result, qci_mul_real(qci_mul_double(z4, 0.25), QFI_BERNOULLI_B4));
-    result = qc_sub(result, qci_mul_real(qci_mul_real(z6, QF_ONE_SIXTH), QFI_BERNOULLI_B6));
-    result = qc_sub(result, qci_mul_real(qci_mul_double(z8, 0.125), QFI_BERNOULLI_B8));
-    result = qc_sub(result, qci_mul_real(qci_mul_real(z10, QF_ONE_TENTH), QFI_BERNOULLI_B10));
-
-    return qc_add(result, psi);
+    return qc_add(qc_polygamma_asymp(0, zz), psi);
 }
 
 /* Evaluate the documented inverse branch and round once to double-double. */
@@ -179,6 +173,7 @@ qcomplex_t qc_qdigamma(qcomplex_t q, qcomplex_t z)
     return QC_NAN;
 }
 
+/* Use the full Bernoulli family for the first digamma derivative too. */
 qcomplex_t qc_trigamma(qcomplex_t z)
 {
     if (qf_eq(qc_imag(z), qf_from_double(0.0)))
@@ -186,37 +181,22 @@ qcomplex_t qc_trigamma(qcomplex_t z)
 
     if (qf_lt(qc_real(z), qf_from_double(0.5))) {
         /* Reflection: ψ₁(z) = π² csc²(πz) - ψ₁(1-z) */
-        qcomplex_t pi_z = qci_mul_real(z, QF_PI);
+        qcomplex_t pi_z = qc_polygamma_reflection_argument(z);
         qcomplex_t csc = qci_inv(qc_sin(pi_z));
         qcomplex_t term = qci_mul_real(qci_sqr(csc), QF_PI_SQUARED);
         return qc_sub(term, qc_trigamma(qc_sub(QC_ONE, z)));
     }
 
-    /* Recurrence upward until |z| >= 10 */
+    /* Match the full expansion's working range used by the higher derivatives. */
     qcomplex_t accum = QC_ZERO;
     qcomplex_t zz = z;
-    while (qf_lt(qc_abs2_local(zz), qf_from_double(100.0))) {
+    while (qf_lt(qc_abs2_local(zz), qf_from_double(400.0))) {
         qcomplex_t invz = qci_inv(zz);
         accum = qc_add(accum, qci_sqr(invz));
         zz = qc_add(zz, QC_ONE);
     }
 
-    /* Asymptotic: ψ₁(z) ≈ 1/z + 1/(2z²) + Σ B_{2k}/z^{2k+1} */
-    qcomplex_t invz = qci_inv(zz);
-    qcomplex_t invz2 = qci_sqr(invz);
-    qcomplex_t result = qc_add(invz, qci_mul_double(invz2, 0.5));
-
-    qcomplex_t z3 = qc_mul(invz2, invz);
-    qcomplex_t z5 = qc_mul(z3, invz2);
-    qcomplex_t z7 = qc_mul(z5, invz2);
-    qcomplex_t z9 = qc_mul(z7, invz2);
-
-    result = qc_add(result, qci_mul_real(z3, QFI_BERNOULLI_B2));
-    result = qc_add(result, qci_mul_real(z5, QFI_BERNOULLI_B4));
-    result = qc_add(result, qci_mul_real(z7, QFI_BERNOULLI_B6));
-    result = qc_add(result, qci_mul_real(z9, QFI_BERNOULLI_B8));
-
-    return qc_add(result, accum);
+    return qc_add(qc_polygamma_asymp(1, zz), accum);
 }
 
 /* Evaluate the documented inverse branch and round once to double-double. */
@@ -227,8 +207,6 @@ qcomplex_t qc_trigammainv(qcomplex_t y)
     return qc_make(num_to_qfloat(num_real_part(value)), num_to_qfloat(num_imag_part(value)));
 }
 
-static qcomplex_t qc_polygamma_asymp(unsigned int order, qcomplex_t z);
-
 /* Use the ordinary second digamma derivative consistently for real and non-real arguments. */
 qcomplex_t qc_tetragamma(qcomplex_t z)
 {
@@ -237,7 +215,7 @@ qcomplex_t qc_tetragamma(qcomplex_t z)
 
     if (qf_lt(qc_real(z), qf_from_double(0.5))) {
         /* Reflection: ψ''(z) = ψ''(1-z) - 2π³ csc²(πz) cot(πz). */
-        qcomplex_t pi_z = qci_mul_real(z, QF_PI);
+        qcomplex_t pi_z = qc_polygamma_reflection_argument(z);
         qcomplex_t sin_pz, cos_pz;
         qci_sin_cos(pi_z, &sin_pz, &cos_pz);
         qcomplex_t csc = qci_inv(sin_pz);
@@ -290,24 +268,32 @@ static qcomplex_t qc_polygamma_asymp(unsigned int order, qcomplex_t z)
 {
     qcomplex_t inv = qci_inv(z);
     qcomplex_t inv2 = qci_sqr(inv);
-    qcomplex_t sum = qci_mul_real(qci_pow_uint(inv, order), qc_factorial_uint(order - 1u));
-    qcomplex_t power = qci_pow_uint(inv, order + 1u);
-    qfloat_t order_fact = qc_factorial_uint(order);
-
-    sum = qc_add(sum, qci_mul_real(power, qf_mul(order_fact, QF_HALF)));
-    power = qc_mul(power, inv);
+    qcomplex_t sum, power;
+    if (order == 0u) {
+        sum = qc_sub(qc_log(z), qci_mul_double(inv, 0.5));
+        power = inv2;
+    } else {
+        sum = qci_mul_real(qci_pow_uint(inv, order), qc_factorial_uint(order - 1u));
+        power = qci_pow_uint(inv, order + 1u);
+        sum = qc_add(sum, qci_mul_real(power, qf_mul(qc_factorial_uint(order), QF_HALF)));
+        power = qc_mul(power, inv);
+    }
 
     for (size_t k = 0u; k < QFI_BERNOULLI_EVEN_TERM_COUNT; ++k) {
         unsigned int two_k = (unsigned int)(2u * (k + 1u));
         qfloat_t coeff = qc_bernoulli_even_term(k);
 
-        for (unsigned int j = 1u; j < order; ++j)
-            coeff = qf_mul_double(coeff, (double)(two_k + j));
-        sum = qc_add(sum, qci_mul_real(power, coeff));
+        if (order == 0u)
+            coeff = qf_div(coeff, qf_from_double((double)two_k));
+        else
+            for (unsigned int j = 1u; j < order; ++j)
+                coeff = qf_mul_double(coeff, (double)(two_k + j));
+        qcomplex_t term = qci_mul_real(power, coeff);
+        sum = order == 0u ? qc_sub(sum, term) : qc_add(sum, term);
         power = qc_mul(power, inv2);
     }
 
-    return (order % 2u) == 0u ? qc_neg(sum) : sum;
+    return order != 0u && (order % 2u) == 0u ? qc_neg(sum) : sum;
 }
 
 qcomplex_t qc_polygamma(unsigned int order, qcomplex_t z)

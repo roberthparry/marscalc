@@ -542,8 +542,8 @@ calc_help_t *calc_help_new(GtkApplicationWindow *parent)
     char *executable = NULL;
     if (link) file_read_link(link, &executable);
     help->details = fmt_string("Mars Desktop Calculator\nBuild: {build}\nExecutable: {executable}\n"
-                                "GTK: {major}.{minor}.{micro}\nNumerical engine: libmarscalc\n"
-                                "Numerical libraries: GNU GMP, GNU MPFR, GNU MPC\n"
+                                "GTK: {major}.{minor}.{micro}\nNumerical engine: MARS (libmarscalc)\n"
+                                "Arithmetic: exact integers and fractions; multiprecision real and complex values\n"
                                 "Help and calculations work offline.", FMT(build, CALC_BUILD_ID),
                                 FMT(executable, executable ? executable : "unavailable"),
                                 FMT(major, gtk_get_major_version()), FMT(minor, gtk_get_minor_version()),

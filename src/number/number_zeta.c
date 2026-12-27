@@ -1,1013 +1,498 @@
 /**
  * @file number_zeta.c
- * @brief Guarded real and complex zeta sums, tails and bounded reusable state.
+ * @brief Independent native zeta, its slope and height-indexed inverse dispatch.
  *
- * @par Bounded logarithm reuse for shifted Dirichlet sums.
- *
- * Hurwitz zeta and its exponent derivative share log(a+n) values independently of the varying exponent. A single
- * exact offset key and direct integer indices avoid searches. A mutex protects copied cache entries; logarithms
- * are calculated outside it, so other evaluations are not locked behind transcendental work. Up to eight MiB of
- * significands are retained for at most 4096 indices and 16384 working bits. Changing the offset releases the old
- * entries. Larger requests and allocation or locking failures use direct evaluation, with identical mathematics.
- *
- * @par Finite Dirichlet sums with bounded reuse of integer powers.
- *
- * The number module's Riemann zeta and derivative kernels share each prime's n^(-s) value within an evaluation.
- * Composite powers are products of previously computed entries, reducing expensive logarithms and exponentials.
- * Prime logarithms are copied from the bounded coefficient cache across evaluations, including precision changes.
- * A once-initialised smallest-prime-factor sieve provides direct indexing. Per-call MPC storage is bounded to eight
- * MiB and 4096 indices; larger requests or allocation failures use the ordinary finite sum without retention.
- *
- * @par Bounded binomial blocks for finite shifted Dirichlet sums and order derivatives.
- *
- * Groups thirty-two consecutive bases about one centre and shares binomial-weighted moments between centres.
- * Symmetric centres make every odd moment zero; positive even moments need only sixteen scalar recurrences.
- * Analytic coefficient derivatives avoid dividing by a possibly zero rising factorial. Directed majorants cover
- * both polynomial tails, and an absolute arithmetic allowance checks the completed finite sum before rounding.
- * Unsupported domains and exhausted bounds select the owning zeta kernel's ordinary finite summation.
- * One small, mutex-protected finite-sum entry preserves warmed calls without affecting cold or changing inputs.
- *
- * @par Shared Euler–Maclaurin tails for real and complex zeta functions and their derivatives.
- *
- * Extends a finite Dirichlet sum with the integral, endpoint and Bernoulli corrections. A scaled rising product
- * advances through a quadratic recurrence, avoiding separate factorial products and negative endpoint powers.
- * Analytic differentiation advances alongside the value without division by a possibly zero rising product.
- * Absolute Bernoulli bounds size each correction's arithmetic. A checked high-precision path also shortens
- * rising-product state, propagating absolute errors after scaling by 32^(-k); accumulators retain full precision.
- * The owning number module supplies guarded MPC accumulators and its existing correction and accuracy budgets.
- *
- * @par MPFR Euler–Maclaurin evaluation of real zeta values and order derivatives.
- *
- * Keeps ordinary positive real sums, the integral and the Bernoulli recurrence in MPFR.
- * Moderate finite sums can share the number module's guarded binomial-block kernel.
- * Both outputs can share one evaluation. The correction budget and guard bits match the complex kernel;
- * unsupported real endpoints stay with its principal-branch continuation. Coefficients and shifted powers
- * use the number module's bounded caches, while all accumulators and temporary storage belong to this call.
+ * Original sources are captured at guarded precision. Euler--Maclaurin shares cached native
+ * logarithms and Bernoulli coefficients; derivative and paired requests evaluate the analytic slope
+ * alongside the value, while ordinary value requests omit differentiated work.
+ * Native contour counts establish each inverse ordinal; successive guarded refinement supplies
+ * result digits without using any reference numerical library. Rounded agreement is experimental.
+ * Scalar classified inputs share the mathematical-limit dispatcher before finite scratch or precision caps.
+ * A bounded thread-local cache retains successful coarse ordinal certificates for identical probe
+ * inputs. Original targets and root digits are still recaptured and recomputed on every invocation.
  */
-#include <pthread.h>
+#include <errno.h>
+#include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
-#define MARS_NUMBER_INTERNAL_ACCESS
-#include "number_internal.h"
+#include "qfloat-t.h"
+#include "number-t.h"
+#define MARS_NUMBER_CONTROL_INTERNAL_ACCESS
+#include "number_control.h"
+#define MARS_NUMBER_INVERSE_INTERNAL_ACCESS
+#include "number_inverse.h"
+#define MARS_SHARED_NUMBER_ZETA_INVERSE_INTERNAL_ACCESS
+#include "number_zeta_inverse.h"
+#define MARS_NUMBER_DISPATCH_INTERNAL_ACCESS
+#include "number_dispatch.h"
+#define MARS_NUMBER_NUMERIC_INTERNAL_ACCESS
+#include "number_numeric.h"
+#define MARS_NUMBER_SCOPE_INTERNAL_ACCESS
+#include "number_scope.h"
+#define MARS_NUMBER_ZETA_INTERNAL_ACCESS
+#include "number_zeta.h"
 
-enum { ZETA_LOG_SLOTS = 4096, ZETA_LOG_MAX_BITS = 16384, ZETA_LOG_BYTES = 8 * 1024 * 1024 };
-typedef struct {
-    mpc_t value;
-    mpfr_prec_t precision;
-} zeta_log_entry_t;
-
-static zeta_log_entry_t zeta_logs[ZETA_LOG_SLOTS];
-static zeta_log_entry_t *zeta_log_owned[ZETA_LOG_SLOTS];
-static mpc_t zeta_log_offset;
-static bool zeta_log_ready;
-static size_t zeta_log_count, zeta_log_bytes;
-static pthread_mutex_t zeta_log_lock = PTHREAD_MUTEX_INITIALIZER;
-
-static bool zeta_log_same(mpc_srcptr offset)
+static number_t floating(const numf_t *value, size_t bits)
 {
-    if (!zeta_log_ready || mpc_cmp(zeta_log_offset, offset)) return false;
-    /* Signed zeros select different sides of logarithmic branch cuts. */
-    return (!mpfr_zero_p(mpc_realref(offset)) ||
-            mpfr_signbit(mpc_realref(offset)) == mpfr_signbit(mpc_realref(zeta_log_offset))) &&
-           (!mpfr_zero_p(mpc_imagref(offset)) ||
-            mpfr_signbit(mpc_imagref(offset)) == mpfr_signbit(mpc_imagref(zeta_log_offset)));
+    return num_float_publish(value ? numf_with_precision(value, bits) : NULL);
 }
 
-static void zeta_log_clear(void)
+static __int128 binary_top(number_t real)
 {
-    /* Only initialised entries own allocations; releasing them is necessarily proportional to their count. */
-    for (size_t i = 0; i < zeta_log_count; ++i) {
-        mpc_clear(zeta_log_owned[i]->value);
-        zeta_log_owned[i]->precision = 0;
-    }
-    zeta_log_count = zeta_log_bytes = 0;
+    numr_t source = num_real_borrow(real);
+    numf_t *owned = NULL;
+    const numf_t *value = numr_float_operand(&source, 64, &owned);
+    __int128 exponent = value ? numf_top(value) : INT64_MAX;
+    numf_free(owned);
+    return exponent;
 }
 
-/* Copy an exact-key logarithm or calculate it without exposing cache pointers. */
-void number_zeta_logarithm(mpc_ptr out, mpc_srcptr offset, unsigned long index)
+static number_t capture(number_t original, size_t bits)
 {
-    mpfr_prec_t precision = mpc_get_prec(out);
-    bool eligible = index < ZETA_LOG_SLOTS && precision <= ZETA_LOG_MAX_BITS &&
-                    mpc_get_prec(offset) <= ZETA_LOG_MAX_BITS &&
-                    mpfr_number_p(mpc_realref(offset)) && mpfr_number_p(mpc_imagref(offset));
-    if (eligible && !pthread_mutex_lock(&zeta_log_lock)) {
-        zeta_log_entry_t *entry = zeta_logs + index;
-        bool found = zeta_log_same(offset) && entry->precision >= precision;
-        if (found) mpc_set(out, entry->value, MPC_RNDNN);
-        pthread_mutex_unlock(&zeta_log_lock);
-        if (found) return;
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    number_t coordinates[] = {num_real_part(original), num_imag_part(original)}, values[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) {
+        numr_t source = num_real_borrow(coordinates[i]);
+        numf_t *owned = NULL;
+        const numf_t *part = numr_float_operand(&source, bits, &owned);
+        values[i] = floating(part, bits);
+        numf_free(owned);
+        if (!num_is_valid(values[i])) return (number_t){0};
     }
-    mpc_add_ui(out, offset, index, MPC_RNDNN);
-    mpc_log(out, out, MPC_RNDNN);
-    if (!eligible || !mpfr_number_p(mpc_realref(out)) || !mpfr_number_p(mpc_imagref(out)) ||
-        pthread_mutex_lock(&zeta_log_lock)) return;
-    if (!zeta_log_same(offset)) {
-        zeta_log_clear();
-        if (!zeta_log_ready) mpc_init2(zeta_log_offset, mpc_get_prec(offset));
-        else mpc_set_prec(zeta_log_offset, mpc_get_prec(offset));
-        mpc_set(zeta_log_offset, offset, MPC_RNDNN);
-        zeta_log_ready = true;
-    }
-    zeta_log_entry_t *entry = zeta_logs + index;
-    if (entry->precision < precision) {
-        size_t bytes = 2u * mpfr_custom_get_size(precision);
-        size_t previous = entry->precision ? 2u * mpfr_custom_get_size(entry->precision) : 0;
-        size_t budget = ZETA_LOG_BYTES - 2u * mpfr_custom_get_size(mpc_get_prec(zeta_log_offset));
-        if (zeta_log_bytes <= budget && bytes - previous <= budget - zeta_log_bytes) {
-            if (!entry->precision) {
-                mpc_init2(entry->value, precision);
-                zeta_log_owned[zeta_log_count++] = entry;
-            } else mpc_set_prec(entry->value, precision);
-            mpc_set(entry->value, out, MPC_RNDNN);
-            entry->precision = precision;
-            zeta_log_bytes += bytes - previous;
-        }
-    }
-    pthread_mutex_unlock(&zeta_log_lock);
+    number_t result = num_is_real(original) ? values[0] : num_create_from_parts(values[0], values[1]);
+    return number_scope_result(&scope, result);
 }
 
-static void __attribute__((destructor)) zeta_log_shutdown(void)
+static bool tiny(number_t value, long exponent)
 {
-    zeta_log_clear();
-    if (zeta_log_ready) mpc_clear(zeta_log_offset);
+    if (!num_is_valid(value)) return false;
+    if (num_is_zero(value)) return true;
+    return binary_top(value) < exponent;
 }
 
-enum { ZETA_FACTOR_SLOTS = 4096, ZETA_POWER_BYTES = 8 * 1024 * 1024 };
-static unsigned int zeta_factors[ZETA_FACTOR_SLOTS];
-static pthread_once_t zeta_factors_once = PTHREAD_ONCE_INIT;
-
-static void zeta_factor_sieve(void)
+static number_t publish_work_pair(numf_t *parts[2], bool real)
 {
-    for (unsigned int prime = 2; prime < ZETA_FACTOR_SLOTS; ++prime) {
-        if (zeta_factors[prime]) continue;
-        zeta_factors[prime] = prime;
-        if (prime > (ZETA_FACTOR_SLOTS - 1u) / prime) continue;
-        for (unsigned int composite = prime * prime; composite < ZETA_FACTOR_SLOTS; composite += prime)
-            if (!zeta_factors[composite]) zeta_factors[composite] = prime;
-    }
+    number_t a = num_float_publish(parts[0]);
+    parts[0] = NULL;
+    if (real) { numf_free(parts[1]); parts[1] = NULL; return a; }
+    number_t b = num_float_publish(parts[1]);
+    parts[1] = NULL;
+    return num_is_valid(a) && num_is_valid(b) ? num_create_from_parts(a, b) : (number_t){0};
 }
 
-/* Sum integer Dirichlet terms and, when requested, their analytic derivatives. */
-void number_zeta_finite_sum(mpc_ptr sum, mpc_ptr derivative, mpc_srcptr argument, unsigned long endpoint)
+/* Transfer two independent public owners through one temporary scope without retaining intermediates. */
+static bool leave_with_pair(num_scope_t **scope, number_t sum, number_t derivative,
+                            number_t *value, number_t *slope)
 {
-    mpfr_prec_t precision = mpc_get_prec(sum);
-    size_t bytes = sizeof(mpc_t) + 2u * mpfr_custom_get_size(precision);
-    if (derivative) bytes += sizeof(mpfr_t) + mpfr_custom_get_size(precision);
-    bool factorised = endpoint <= ZETA_FACTOR_SLOTS && endpoint <= ZETA_POWER_BYTES / bytes &&
-                      pthread_once(&zeta_factors_once, zeta_factor_sieve) == 0;
-    mpc_t *powers = factorised ? calloc(endpoint, sizeof(*powers)) : NULL;
-    mpfr_t *logs = powers && derivative ? calloc(endpoint, sizeof(*logs)) : NULL;
-    if (derivative && powers && !logs) { free(powers); powers = NULL; }
-    mpc_t term, correction;
-    mpfr_t logarithm;
-    mpc_init2(term, precision);
-    mpc_init2(correction, precision);
-    mpfr_init2(logarithm, precision);
-    mpc_set_ui(sum, 0u, MPC_RNDNN);
-    if (derivative) mpc_set_ui(derivative, 0u, MPC_RNDNN);
-    for (unsigned long n = 1; n < endpoint; ++n) {
-        unsigned int prime = powers ? zeta_factors[n] : 0;
-        if (powers) mpc_init2(powers[n], precision);
-        if (logs) {
-            mpfr_init2(logs[n], precision);
-            if (n == 1) mpfr_set_zero(logs[n], 1);
-            else if (prime != n) mpfr_add(logs[n], logs[prime], logs[n / prime], MPFR_RNDN);
-            else number_integer_logarithm(logs[n], n);
-        }
-        mpc_ptr value = powers ? powers[n] : term;
-        if (powers && n == 1) mpc_set_ui(value, 1u, MPC_RNDNN);
-        else if (powers && prime != n) mpc_mul(value, powers[prime], powers[n / prime], MPC_RNDNN);
-        else {
-            if (logs) mpfr_set(logarithm, logs[n], MPFR_RNDN);
-            else number_integer_logarithm(logarithm, n);
-            mpc_mul_fr(value, argument, logarithm, MPC_RNDNN);
-            mpc_neg(value, value, MPC_RNDNN);
-            mpc_exp(value, value, MPC_RNDNN);
-        }
-        mpc_add(sum, sum, value, MPC_RNDNN);
-        if (derivative) {
-            if (logs) mpfr_set(logarithm, logs[n], MPFR_RNDN);
-            else number_integer_logarithm(logarithm, n);
-            mpc_mul_fr(correction, value, logarithm, MPC_RNDNN);
-            mpc_sub(derivative, derivative, correction, MPC_RNDNN);
-        }
+    sum = num_scope_detach(sum);
+    derivative = num_scope_detach(derivative);
+    num_scope_leave(scope);
+    if (!num_scope_register(sum) || !num_scope_register(derivative)) {
+        num_destroy(&sum); num_destroy(&derivative);
+        return false;
     }
-    /* Each per-call MPC value owns two allocations and must be cleared exactly once. */
-    if (powers) {
-        for (unsigned long n = 1; n < endpoint; ++n) mpc_clear(powers[n]);
-        free(powers);
-    }
-    if (logs) {
-        for (unsigned long n = 1; n < endpoint; ++n) mpfr_clear(logs[n]);
-        free(logs);
-    }
-    mpfr_clear(logarithm);
-    mpc_clear(correction);
-    mpc_clear(term);
-}
-/* Sum integer Dirichlet terms and, when requested, their analytic derivatives. */
-void number_zeta_finite_sum_real(mpfr_ptr sum, mpfr_ptr derivative, mpfr_srcptr argument, unsigned long endpoint)
-{
-    mpfr_prec_t precision = mpfr_get_prec(sum);
-    size_t bytes = sizeof(mpfr_t) + mpfr_custom_get_size(precision);
-    if (derivative) bytes += sizeof(mpfr_t) + mpfr_custom_get_size(precision);
-    bool factorised = endpoint <= ZETA_FACTOR_SLOTS && endpoint <= ZETA_POWER_BYTES / bytes &&
-                      pthread_once(&zeta_factors_once, zeta_factor_sieve) == 0;
-    mpfr_t *powers = factorised ? calloc(endpoint, sizeof(*powers)) : NULL;
-    mpfr_t *logs = powers && derivative ? calloc(endpoint, sizeof(*logs)) : NULL;
-    if (derivative && powers && !logs) { free(powers); powers = NULL; }
-    mpfr_t term, correction;
-    mpfr_t logarithm;
-    mpfr_init2(term, precision);
-    mpfr_init2(correction, precision);
-    mpfr_init2(logarithm, precision);
-    mpfr_set_ui(sum, 0u, MPFR_RNDN);
-    if (derivative) mpfr_set_ui(derivative, 0u, MPFR_RNDN);
-    for (unsigned long n = 1; n < endpoint; ++n) {
-        unsigned int prime = powers ? zeta_factors[n] : 0;
-        if (powers) mpfr_init2(powers[n], precision);
-        if (logs) {
-            mpfr_init2(logs[n], precision);
-            if (n == 1) mpfr_set_zero(logs[n], 1);
-            else if (prime != n) mpfr_add(logs[n], logs[prime], logs[n / prime], MPFR_RNDN);
-            else number_integer_logarithm(logs[n], n);
-        }
-        mpfr_ptr value = powers ? powers[n] : term;
-        if (powers && n == 1) mpfr_set_ui(value, 1u, MPFR_RNDN);
-        else if (powers && prime != n) mpfr_mul(value, powers[prime], powers[n / prime], MPFR_RNDN);
-        else {
-            if (logs) mpfr_set(logarithm, logs[n], MPFR_RNDN);
-            else number_integer_logarithm(logarithm, n);
-            mpfr_mul(value, argument, logarithm, MPFR_RNDN);
-            mpfr_neg(value, value, MPFR_RNDN);
-            mpfr_exp(value, value, MPFR_RNDN);
-        }
-        mpfr_add(sum, sum, value, MPFR_RNDN);
-        if (derivative) {
-            if (logs) mpfr_set(logarithm, logs[n], MPFR_RNDN);
-            else number_integer_logarithm(logarithm, n);
-            mpfr_mul(correction, value, logarithm, MPFR_RNDN);
-            mpfr_sub(derivative, derivative, correction, MPFR_RNDN);
-        }
-    }
-    /* Each per-call MPFR value owns one allocation and must be cleared exactly once. */
-    if (powers) {
-        for (unsigned long n = 1; n < endpoint; ++n) mpfr_clear(powers[n]);
-        free(powers);
-    }
-    if (logs) {
-        for (unsigned long n = 1; n < endpoint; ++n) mpfr_clear(logs[n]);
-        free(logs);
-    }
-    mpfr_clear(logarithm);
-    mpfr_clear(correction);
-    mpfr_clear(term);
-}
-
-enum { ZETA_BLOCK = 32, ZETA_HALF = 16, ZETA_HALF_BITS = 4 };
-
-static mpc_t shifted_argument, shifted_offset, shifted_value, shifted_slope;
-static mpfr_prec_t shifted_precision;
-static unsigned long shifted_count;
-static bool shifted_derivative;
-static pthread_mutex_t shifted_lock = PTHREAD_MUTEX_INITIALIZER;
-
-static bool shifted_same(mpc_srcptr a, mpc_srcptr b)
-{
-    return !mpc_cmp(a, b) &&
-        (!mpfr_zero_p(mpc_realref(a)) || mpfr_signbit(mpc_realref(a)) == mpfr_signbit(mpc_realref(b))) &&
-        (!mpfr_zero_p(mpc_imagref(a)) || mpfr_signbit(mpc_imagref(a)) == mpfr_signbit(mpc_imagref(b)));
-}
-
-static bool shifted_copy(mpc_ptr sum, mpc_ptr derivative, mpc_srcptr s, mpc_srcptr a, unsigned long count)
-{
-    if (pthread_mutex_lock(&shifted_lock)) return false;
-    bool found = shifted_precision >= mpc_get_prec(sum) && shifted_count == count &&
-        (!derivative || shifted_derivative) && shifted_same(s, shifted_argument) && shifted_same(a, shifted_offset);
-    if (found) {
-        mpc_set(sum, shifted_value, MPC_RNDNN);
-        if (derivative) mpc_set(derivative, shifted_slope, MPC_RNDNN);
-    }
-    pthread_mutex_unlock(&shifted_lock);
-    return found;
-}
-
-static void shifted_save(mpc_srcptr sum, mpc_srcptr derivative, mpc_srcptr s, mpc_srcptr a, unsigned long count)
-{
-    if (mpc_get_prec(s) > 16384 || mpc_get_prec(a) > 16384 || pthread_mutex_lock(&shifted_lock)) return;
-    if (!shifted_precision) {
-        mpc_init2(shifted_argument, mpc_get_prec(s)); mpc_init2(shifted_offset, mpc_get_prec(a));
-        mpc_init2(shifted_value, mpc_get_prec(sum)); mpc_init2(shifted_slope, mpc_get_prec(sum));
-    } else {
-        mpc_set_prec(shifted_argument, mpc_get_prec(s)); mpc_set_prec(shifted_offset, mpc_get_prec(a));
-        mpc_set_prec(shifted_value, mpc_get_prec(sum)); mpc_set_prec(shifted_slope, mpc_get_prec(sum));
-    }
-    mpc_set(shifted_argument, s, MPC_RNDNN); mpc_set(shifted_offset, a, MPC_RNDNN);
-    mpc_set(shifted_value, sum, MPC_RNDNN);
-    if (derivative) mpc_set(shifted_slope, derivative, MPC_RNDNN);
-    shifted_precision = mpc_get_prec(sum); shifted_count = count; shifted_derivative = derivative != NULL;
-    pthread_mutex_unlock(&shifted_lock);
-}
-
-typedef struct _shifted_coefficients_t shifted_coefficients_t;
-struct _shifted_coefficients_t {
-    mpc_t *values, *derivatives;
-    unsigned long count, capacity;
-    mpc_t binomial, slope, factor, temporary;
-    mpfr_t weights[ZETA_HALF], moment, scratch[4];
-    mpfr_prec_t precision;
-};
-
-static bool shifted_coefficients_init(shifted_coefficients_t *c, mpfr_prec_t precision, bool derivative)
-{
-    c->count = 0; c->capacity = ((unsigned long)precision + 1024) / 2; c->precision = precision;
-    c->values = calloc(c->capacity, sizeof *c->values);
-    c->derivatives = derivative ? calloc(c->capacity, sizeof *c->derivatives) : NULL;
-    if (!c->values || (derivative && !c->derivatives)) { free(c->values); free(c->derivatives); return false; }
-    mpc_init2(c->binomial, precision); mpc_init2(c->slope, precision);
-    mpc_init2(c->factor, precision); mpc_init2(c->temporary, precision);
-    mpc_set_ui(c->binomial, 1u, MPC_RNDNN); mpc_set_ui(c->slope, 0u, MPC_RNDNN);
-    for (unsigned k = 0; k < ZETA_HALF; ++k) {
-        mpfr_init2(c->weights[k], precision); mpfr_set_ui(c->weights[k], 1u, MPFR_RNDN);
-    }
-    mpfr_init2(c->moment, precision);
-    for (unsigned k = 0; k < 4; ++k) mpfr_init2(c->scratch[k], precision);
+    *value = sum;
+    *slope = derivative;
     return true;
 }
 
-static void shifted_coefficients_clear(shifted_coefficients_t *c)
+/* The enclosing numerical scope owns coordinate handles until this captured work is complete. */
+static bool capture_work(number_t source, size_t working, number_zeta_work_t *input, numf_t *owned[3])
 {
-    for (unsigned long j = 0; j < c->count; ++j) {
-        mpc_clear(c->values[j]);
-        if (c->derivatives) mpc_clear(c->derivatives[j]);
-    }
-    free(c->derivatives); free(c->values);
-    for (unsigned k = 0; k < ZETA_HALF; ++k) mpfr_clear(c->weights[k]);
-    for (unsigned k = 0; k < 4; ++k) mpfr_clear(c->scratch[k]);
-    mpfr_clear(c->moment);
-    mpc_clear(c->temporary); mpc_clear(c->factor); mpc_clear(c->slope); mpc_clear(c->binomial);
-}
-
-/* Every block starts beyond 32, so |16/centre| <= 16/47.75 < 3/8.
- * (3/8)^5 < 2^-7 gives an exact rational exponent bound without logarithms.
- * The 320-bit allowance covers polynomial growth and the coefficient recurrence's rounding counts. */
-static mpfr_prec_t shifted_coefficient_precision(mpfr_prec_t work, unsigned long index)
-{
-    long adjustment = 320 - (long)(7ul * index / 5ul);
-    return adjustment < 0 ? (adjustment < 128 - work ? 128 : work + adjustment) : work;
-}
-
-/* M_0=B, M_(2j+1)=0, M_(2j)=2*sum_(k=0)^(B/2-1)((2k+1)/B)^(2j).
- * q_(j+1)=q_j*(s+j)/(j+1), q'_(j+1)=(q'_j*(s+j)+q_j)/(j+1), including integral s. */
-static bool shifted_coefficients(shifted_coefficients_t *c, mpc_srcptr s, unsigned long index)
-{
-    if (index >= c->capacity) return false;
-    while (c->count <= index) {
-        unsigned long slot = c->count;
-        for (unsigned long j = slot ? 2 * slot - 1 : 1; j <= 2 * slot; ++j) {
-            mpfr_prec_t precision = shifted_coefficient_precision(c->precision, j);
-            mpfr_prec_round(mpc_realref(c->binomial), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(c->binomial), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_realref(c->slope), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(c->slope), precision, MPFR_RNDN);
-            if (mpc_get_prec(c->factor) != precision) {
-                mpc_set_prec(c->factor, precision); mpc_set_prec(c->temporary, precision);
-                for (unsigned k = 0; k < 4; ++k) mpfr_set_prec(c->scratch[k], precision);
-            }
-            mpc_add_ui(c->factor, s, j - 1, MPC_RNDNN);
-            if (c->derivatives) {
-                number_mpc_mul_guarded(c->temporary, c->slope, c->factor, c->scratch);
-                mpc_add(c->slope, c->temporary, c->binomial, MPC_RNDNN);
-                mpc_div_ui(c->slope, c->slope, j, MPC_RNDNN);
-            }
-            number_mpc_mul_guarded(c->binomial, c->binomial, c->factor, c->scratch);
-            mpc_div_ui(c->binomial, c->binomial, j, MPC_RNDNN);
-        }
-        if (!slot) mpfr_set_ui(c->moment, ZETA_BLOCK, MPFR_RNDN);
-        else {
-            mpfr_prec_t precision = mpc_get_prec(c->binomial);
-            if (mpfr_get_prec(c->moment) != precision) mpfr_set_prec(c->moment, precision);
-            mpfr_set_zero(c->moment, 1);
-            for (unsigned k = 0; k < ZETA_HALF; ++k) {
-                mpfr_prec_round(c->weights[k], precision, MPFR_RNDN);
-                mpfr_mul_ui(c->weights[k], c->weights[k], (2 * k + 1) * (2 * k + 1), MPFR_RNDN);
-                mpfr_div_2ui(c->weights[k], c->weights[k], 2 * (ZETA_HALF_BITS + 1), MPFR_RNDN);
-                mpfr_add(c->moment, c->moment, c->weights[k], MPFR_RNDN);
-            }
-            mpfr_mul_2ui(c->moment, c->moment, 1u, MPFR_RNDN);
-        }
-        mpc_init2(c->values[slot], mpc_get_prec(c->binomial));
-        mpc_mul_fr(c->values[slot], c->binomial, c->moment, MPC_RNDNN);
-        if (c->derivatives) {
-            mpc_init2(c->derivatives[slot], mpc_get_prec(c->binomial));
-            mpc_mul_fr(c->derivatives[slot], c->slope, c->moment, MPC_RNDNN);
-        }
-        ++c->count;
-    }
-    return true;
-}
-
-/* q_j(S)+q'_j(S) <= q_j(S+1) for S>=0, by the positive-coefficient Taylor expansion of q_j.
- * This single majorant bounds both order polynomials without dividing by a rising factorial. */
-static unsigned long shifted_degree(mpfr_ptr tail, mpfr_srcptr radius, mpfr_srcptr order, mpfr_prec_t work)
-{
-    mpfr_t coefficient, ratio, denominator, tolerance;
-    mpfr_inits2(64, coefficient, ratio, denominator, tolerance, (mpfr_ptr)0);
-    mpfr_set_ui(coefficient, ZETA_BLOCK, MPFR_RNDN);
-    mpfr_set_ui_2exp(tolerance, 1u, -work + 96, MPFR_RNDD);
-    unsigned long degree = 0;
-    for (unsigned long j = 1; j < (unsigned long)work + 1024; ++j) {
-        mpfr_add_ui(ratio, order, j, MPFR_RNDU);
-        mpfr_div_ui(ratio, ratio, j, MPFR_RNDU); mpfr_mul(ratio, ratio, radius, MPFR_RNDU);
-        mpfr_mul(coefficient, coefficient, ratio, MPFR_RNDU);
-        if (j < 16 || j % 8) continue;
-        mpfr_add_ui(ratio, order, 1u, MPFR_RNDU); mpfr_div_ui(ratio, ratio, j + 1, MPFR_RNDU);
-        mpfr_add_ui(ratio, ratio, 1u, MPFR_RNDU); mpfr_mul(ratio, ratio, radius, MPFR_RNDU);
-        mpfr_ui_sub(denominator, 1u, ratio, MPFR_RNDD);
-        if (mpfr_sgn(denominator) <= 0) continue;
-        mpfr_div(tail, ratio, denominator, MPFR_RNDU); mpfr_mul(tail, tail, coefficient, MPFR_RNDU);
-        if (mpfr_lessequal_p(tail, tolerance)) { degree = j; break; }
-    }
-    mpfr_clears(coefficient, ratio, denominator, tolerance, (mpfr_ptr)0);
-    return degree;
-}
-
-static void shifted_polynomial(mpc_ptr value, mpc_ptr derivative, mpc_srcptr x,
-                                const shifted_coefficients_t *c, unsigned long degree, mpfr_srcptr radius)
-{
-    mpfr_prec_t work = c->precision;
-    mpfr_t logarithm, exponent, scratch[4];
-    mpfr_inits2(64, logarithm, exponent, (mpfr_ptr)0);
-    for (unsigned i = 0; i < 4; ++i) mpfr_init2(scratch[i], work);
-    mpfr_log2(logarithm, radius, MPFR_RNDU);
-    mpc_t argument, term;
-    mpc_init2(argument, work); mpc_init2(term, work);
-    mpc_set_ui(value, 0u, MPC_RNDNN);
-    if (derivative) mpc_set_ui(derivative, 0u, MPC_RNDNN);
-    for (unsigned long j = degree + 1; j-- > 0;) {
-        /* 2*j<9728, |s|<=16: |q_(2j)|+|q'_(2j)| <= (2*j+17)^17 < 2^240. Moments add at most five bits.
-         * The 320-bit allowance keeps shortened weighted absolute errors below 2^(-work-64). */
-        mpfr_mul_ui(exponent, logarithm, j, MPFR_RNDU);
-        long adjustment = mpfr_get_si(exponent, MPFR_RNDU) + 320;
-        mpfr_prec_t precision = adjustment < 0 ? (adjustment < 128 - work ? 128 : work + adjustment) : work;
-        mpfr_prec_round(mpc_realref(value), precision, MPFR_RNDN);
-        mpfr_prec_round(mpc_imagref(value), precision, MPFR_RNDN);
-        if (derivative) {
-            mpfr_prec_round(mpc_realref(derivative), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(derivative), precision, MPFR_RNDN);
-        }
-        if (mpc_get_prec(term) != precision) { mpc_set_prec(term, precision); mpc_set_prec(argument, precision); }
-        for (unsigned i = 0; i < 4; ++i)
-            if (mpfr_get_prec(scratch[i]) != precision) mpfr_set_prec(scratch[i], precision);
-        mpc_set(argument, x, MPC_RNDNN);
-        number_mpc_mul_guarded(value, value, argument, scratch);
-        mpc_set(term, c->values[j], MPC_RNDNN); mpc_add(value, value, term, MPC_RNDNN);
-        if (derivative) {
-            number_mpc_mul_guarded(derivative, derivative, argument, scratch);
-            mpc_set(term, c->derivatives[j], MPC_RNDNN); mpc_add(derivative, derivative, term, MPC_RNDNN);
+    number_t coordinates[] = {num_real_part(source), num_imag_part(source)};
+    if (!num_is_valid(coordinates[0]) || !num_is_valid(coordinates[1])) return false;
+    numr_t originals[] = {num_real_borrow(coordinates[0]), num_real_borrow(coordinates[1])};
+    bool named = numr_is_named(originals);
+    number_t offset = named ? NUM_ZERO : num_sub(coordinates[0], NUM_ONE);
+    if (!num_is_valid(offset)) return false;
+    size_t inner = working, pole_working = 0;
+    if (!named && num_is_real(source) && !num_is_zero(offset)) {
+        __int128 exponent = binary_top(offset);
+        if (exponent < -32 && exponent != INT64_MIN) {
+            /* The regular part stays bounded near1. Its absolute budget can therefore
+             * lose the pole's magnitude bits, retaining32 additional work guards. */
+            __int128 reduced = (__int128)working + exponent + 32;
+            inner = reduced < 64 ? 64 : (size_t)reduced;
+            pole_working = working;
         }
     }
-    mpc_clear(term); mpc_clear(argument);
-    for (unsigned i = 0; i < 4; ++i) mpfr_clear(scratch[i]);
-    mpfr_clears(logarithm, exponent, (mpfr_ptr)0);
-}
-
-/* Attempt the finite sum without changing the surrounding Euler–Maclaurin continuation. */
-bool number_zeta_shifted_sum(mpc_ptr out, mpc_ptr out_derivative, mpc_srcptr s, mpc_srcptr a, unsigned long count)
-{
-    mpfr_prec_t precision = mpc_get_prec(out), work = precision + 384;
-    if (precision < 1024 || precision > 8320 || count < 64 || count > 4096 ||
-        mpfr_cmp_d(mpc_realref(a), 0.25) < 0) return false;
-    mpfr_t radius, order, size, logarithm_size, norm, absolute_sum, error, tail, bound, temporary;
-    mpfr_inits2(64, radius, order, size, logarithm_size, norm, absolute_sum, error, tail, bound, temporary,
-                 (mpfr_ptr)0);
-    mpc_abs(order, s, MPFR_RNDU); mpc_abs(size, a, MPFR_RNDU);
-    bool ok = mpfr_number_p(order) && mpfr_number_p(size) && mpfr_cmp_ui(order, 16u) <= 0 &&
-              mpfr_cmp_ui(size, 16u) <= 0;
-    if (!ok) goto bounds_done;
-    if (shifted_copy(out, out_derivative, s, a, count)) goto bounds_done;
-    shifted_coefficients_t coefficients;
-    if (!shifted_coefficients_init(&coefficients, work, out_derivative != NULL)) { ok = false; goto bounds_done; }
-    mpc_t sum, derivative, centre, anchor, anchor_offset, logarithm, polynomial, polynomial_slope, x, term;
-    mpc_init2(sum, work); mpc_init2(derivative, work); mpc_init2(centre, work); mpc_init2(anchor, work);
-    mpc_init2(logarithm, work); mpc_init2(polynomial, work); mpc_init2(polynomial_slope, work);
-    mpc_init2(x, work); mpc_init2(term, work);
-    mpc_init2(anchor_offset, work);
-    mpc_set(anchor_offset, a, MPC_RNDNN);
-    mpfr_add_d(mpc_realref(anchor_offset), mpc_realref(anchor_offset), 0.5, MPFR_RNDN);
-    mpc_set_ui(sum, 0u, MPC_RNDNN); mpc_set_ui(derivative, 0u, MPC_RNDNN);
-    mpfr_set_zero(absolute_sum, 1); mpfr_set_zero(error, 1);
-    unsigned long maximum_degree = 0;
-    for (unsigned long k = 0; ok && k < count;) {
-        if (k < ZETA_BLOCK || count - k < ZETA_BLOCK) {
-            number_dirichlet_power(term, a, s, k);
-            mpc_add(sum, sum, term, MPC_RNDNN); number_mpc_abs_upper(norm, term);
-            mpfr_add(absolute_sum, absolute_sum, norm, MPFR_RNDU);
-            if (out_derivative) {
-                number_zeta_logarithm(logarithm, a, k);
-                mpc_mul(term, term, logarithm, MPC_RNDNN); mpc_sub(derivative, derivative, term, MPC_RNDNN);
-                number_mpc_abs_upper(norm, term); mpfr_add(absolute_sum, absolute_sum, norm, MPFR_RNDU);
-            }
-            ++k;
-            continue;
+    const numf_t *captured[4] = {0};
+    bool ok = true;
+    for (unsigned part = 0; ok && part < 2; ++part) {
+        captured[part] = numr_float_operand(originals + part, inner, owned + part);
+        const number_backend_t *backend = num_backend_of(coordinates + part);
+        if (captured[part] && !owned[part] && backend->kind == NUMBER_FLOAT && backend->inline_payload) {
+            /* The inline Numr envelope is local to this capture; the returned work needs an independent owner. */
+            owned[part] = numf_clone(captured[part]);
+            captured[part] = owned[part];
         }
-        mpc_add_ui(centre, a, k + ZETA_HALF, MPC_RNDNN);
-        mpfr_sub_d(mpc_realref(centre), mpc_realref(centre), 0.5, MPFR_RNDN);
-        mpc_abs(size, centre, MPFR_RNDD); mpfr_ui_div(radius, ZETA_HALF, size, MPFR_RNDU);
-        if (mpfr_cmp_d(radius, 0.375) > 0) { ok = false; break; }
-        unsigned long degree = shifted_degree(tail, radius, order, work);
-        if (!degree || !shifted_coefficients(&coefficients, s, degree / 2)) { ok = false; break; }
-        if (degree > maximum_degree) maximum_degree = degree;
-        mpc_ui_div(x, ZETA_HALF, centre, MPC_RNDNN); mpc_neg(x, x, MPC_RNDNN);
-        mpc_sqr(x, x, MPC_RNDNN);
-        mpfr_sqr(temporary, radius, MPFR_RNDU);
-        shifted_polynomial(polynomial, out_derivative ? polynomial_slope : NULL, x, &coefficients, degree / 2, temporary);
-        number_dirichlet_power(anchor, anchor_offset, s, k + ZETA_HALF - 1);
-        number_zeta_logarithm(logarithm, anchor_offset, k + ZETA_HALF - 1);
-        number_mpc_abs_upper(norm, anchor); number_mpc_abs_upper(logarithm_size, logarithm);
-        mpfr_add_ui(logarithm_size, logarithm_size, 1u, MPFR_RNDU);
-        mpfr_mul(norm, norm, logarithm_size, MPFR_RNDU);
-        mpfr_mul(tail, tail, norm, MPFR_RNDU); mpfr_add(error, error, tail, MPFR_RNDU);
-        mpfr_ui_sub(temporary, 1u, radius, MPFR_RNDD);
-        mpfr_add_ui(size, order, 1u, MPFR_RNDU); mpfr_neg(size, size, MPFR_RNDN);
-        mpfr_pow(temporary, temporary, size, MPFR_RNDU);
-        mpfr_mul(norm, norm, temporary, MPFR_RNDU); mpfr_mul_ui(norm, norm, ZETA_BLOCK, MPFR_RNDU);
-        mpfr_add(absolute_sum, absolute_sum, norm, MPFR_RNDU);
-        mpc_mul(term, anchor, polynomial, MPC_RNDNN); mpc_add(sum, sum, term, MPC_RNDNN);
-        if (out_derivative) {
-            mpc_mul(term, logarithm, polynomial, MPC_RNDNN);
-            mpc_sub(term, polynomial_slope, term, MPC_RNDNN);
-            mpc_mul(term, anchor, term, MPC_RNDNN); mpc_add(derivative, derivative, term, MPC_RNDNN);
-        }
-        k += ZETA_BLOCK;
+        ok = captured[part] != NULL;
     }
-    mpfr_mul_ui(bound, absolute_sum, maximum_degree + 1, MPFR_RNDU);
-    mpfr_mul_ui(bound, bound, maximum_degree + 1, MPFR_RNDU);
-    mpfr_mul_ui(bound, bound, count + 1, MPFR_RNDU); mpfr_mul_ui(bound, bound, count + 1, MPFR_RNDU);
-    /* Quadratic counts cover coefficient/moment recurrences, Horner errors, input copies and accumulation.
-     * All full-width state has 384 extra bits; the shortened products have a separate 320-bit growth allowance. */
-    mpfr_mul_2si(bound, bound, -work + 96, MPFR_RNDU); mpfr_add(error, error, bound, MPFR_RNDU);
-    mpfr_set_ui_2exp(bound, 1u, -precision - 32, MPFR_RNDD);
-    ok = ok && mpfr_number_p(error) && mpfr_lessequal_p(error, bound) &&
-        mpfr_number_p(mpc_realref(sum)) && mpfr_number_p(mpc_imagref(sum)) &&
-        (!out_derivative || (mpfr_number_p(mpc_realref(derivative)) && mpfr_number_p(mpc_imagref(derivative))));
-    if (ok) {
-        mpc_set(out, sum, MPC_RNDNN);
-        if (out_derivative) mpc_set(out_derivative, derivative, MPC_RNDNN);
-        shifted_save(out, out_derivative, s, a, count);
+    if (ok && numr_kind(originals) == NUMR_FLOAT) {
+        /* Ordinary captures borrow every stored source bit, even when inner work is shorter.
+         * Subtract at the full work budget: public arithmetic at the input's old precision
+         * can discard offset bits away from the cancellation-friendly neighbourhood of1. */
+        owned[2] = numf_with_long(captured[0], 1, NUMF_SUBTRACT, working);
+        captured[2] = owned[2];
+    } else if (ok) {
+        numr_t distance = num_real_borrow(offset);
+        captured[2] = numr_float_operand(&distance, working, owned + 2);
     }
-    mpc_clear(term); mpc_clear(x); mpc_clear(polynomial_slope); mpc_clear(polynomial);
-    mpc_clear(logarithm); mpc_clear(anchor_offset); mpc_clear(anchor); mpc_clear(centre); mpc_clear(derivative); mpc_clear(sum);
-    shifted_coefficients_clear(&coefficients);
-bounds_done:
-    mpfr_clears(radius, order, size, logarithm_size, norm, absolute_sum, error, tail, bound, temporary, (mpfr_ptr)0);
+    captured[3] = captured[1];
+    ok = ok && captured[2];
+    if (ok) *input = (number_zeta_work_t){.source = {captured[0], captured[1]},
+        .offset = {captured[2], captured[3]}, .working = inner, .pole_working = pole_working};
     return ok;
 }
 
-static void __attribute__((destructor)) shifted_shutdown(void)
+/* Inverse callbacks retain independent work and their own temporary numerical scope. */
+static bool zeta_work(number_t source, size_t working, number_t *value, number_t *slope)
 {
-    if (!shifted_precision) return;
-    mpc_clear(shifted_argument); mpc_clear(shifted_offset); mpc_clear(shifted_value); mpc_clear(shifted_slope);
-}
-
-static bool zeta_tail_small(mpc_srcptr term, mpfr_prec_t target, unsigned guard)
-{
-    mpfr_exp_t bound = -(mpfr_exp_t)(target + guard) - 1;
-    return mpfr_number_p(mpc_realref(term)) && mpfr_number_p(mpc_imagref(term)) &&
-           (mpfr_zero_p(mpc_realref(term)) || mpfr_get_exp(mpc_realref(term)) <= bound) &&
-           (mpfr_zero_p(mpc_imagref(term)) || mpfr_get_exp(mpc_imagref(term)) <= bound);
-}
-
-static mpfr_exp_t zeta_tail_exponent(mpc_srcptr value)
-{
-    bool real_zero = mpfr_zero_p(mpc_realref(value)), imaginary_zero = mpfr_zero_p(mpc_imagref(value));
-    if (real_zero && imaginary_zero) return 0;
-    mpfr_exp_t real = real_zero ? mpfr_get_exp(mpc_imagref(value)) : mpfr_get_exp(mpc_realref(value));
-    mpfr_exp_t imaginary = imaginary_zero ? real : mpfr_get_exp(mpc_imagref(value));
-    return (real > imaginary ? real : imaginary) + 1;
-}
-
-/* |B_(2k)/(2k)!| < 4/32^k, since zeta(2k)<2 and (2*pi)^2>32. Together with an upper exponent of
- * each multiplier, this keeps coefficient and product roundoff below 2^(-work-28) per correction. Both
- * derivative and value accumulators stay at full precision; no rising-product state is rounded down. */
-static mpfr_prec_t zeta_tail_precision(mpc_srcptr scaled, mpc_srcptr derivative, size_t index,
-                                     mpfr_prec_t work)
-{
-    if (work < 640 || work > 65536 || index > 65536 ||
-        !mpfr_number_p(mpc_realref(scaled)) || !mpfr_number_p(mpc_imagref(scaled))) return work;
-    mpfr_exp_t exponent = zeta_tail_exponent(scaled);
-    if (derivative) {
-        if (!mpfr_number_p(mpc_realref(derivative)) || !mpfr_number_p(mpc_imagref(derivative))) return work;
-        mpfr_exp_t other = zeta_tail_exponent(derivative);
-        if (other > exponent) exponent = other;
-    }
-    mpfr_exp_t adjustment = exponent - 5 * (mpfr_exp_t)index + 32;
-    if (adjustment >= 0) return work;
-    return adjustment < 128 - work ? 128 : work + adjustment;
-}
-
-/* Add one guarded tail, using each endpoint exponential only once. */
-static int zeta_tail_evaluate(mpc_ptr sum, mpc_ptr derivative, mpc_srcptr argument, mpc_srcptr endpoint,
-                              mpfr_prec_t target, size_t budget, unsigned guard, bool shortened)
-{
-    mpfr_prec_t work = mpc_get_prec(sum);
-    mpc_t logarithm, base, inverse, inverse_square, pole, term, scaled, scaled_derivative;
-    mpc_t factor, increment, second_difference, factor_derivative, derivative_increment, temporary;
-    mpc_t rounded_factor, rounded_derivative;
-    mpfr_t bernoulli, scratch[4], state_error, total_error, unit_error, norm, multiplier, bound;
-    if (shortened) {
-        for (unsigned i = 0; i < 4; ++i) mpfr_init2(scratch[i], work);
-        mpfr_inits2(64, state_error, total_error, unit_error, norm, multiplier, bound, (mpfr_ptr)0);
-        /* With at most 8192 steps, full-state factor differences accumulate O(k^2) errors. The checked
-         * state, multiplier and accumulator magnitudes are at most 1, 512 and 65536 respectively.
-         * At least 128 working guard bits leave more than 80 bits for an absolute per-step allowance
-         * in the 32^(-k) scale. Shortened state/coefficient errors have a further 32-bit allowance. */
-        mpfr_set_ui_2exp(unit_error, 1u, -target - 80, MPFR_RNDU);
-        mpfr_set(state_error, unit_error, MPFR_RNDU); mpfr_set(total_error, unit_error, MPFR_RNDU);
-        mpc_init2(rounded_factor, work); mpc_init2(rounded_derivative, work);
-    }
-    mpc_init2(logarithm, work); mpc_init2(base, work); mpc_init2(inverse, work);
-    mpc_init2(inverse_square, work); mpc_init2(pole, work); mpc_init2(term, work);
-    mpc_init2(scaled, work); mpc_init2(scaled_derivative, work); mpc_init2(factor, work);
-    mpc_init2(increment, work); mpc_init2(second_difference, work); mpc_init2(factor_derivative, work);
-    mpc_init2(derivative_increment, work); mpc_init2(temporary, work);
-    mpfr_init2(bernoulli, work);
-    int status = -1;
-
-    mpc_sub_ui(pole, argument, 1u, MPC_RNDNN);
-    if (mpc_cmp_si_si(pole, 0, 0) == 0) {
-        mpfr_set_inf(mpc_realref(sum), 1);
-        mpfr_set_zero(mpc_imagref(sum), 1);
-        if (derivative) {
-            mpfr_set_inf(mpc_realref(derivative), -1);
-            mpfr_set_zero(mpc_imagref(derivative), 1);
-        }
-        status = 0;
-        goto done;
-    }
-    mpc_log(logarithm, endpoint, MPC_RNDNN);
-    mpc_mul(base, argument, logarithm, MPC_RNDNN);
-    mpc_neg(base, base, MPC_RNDNN);
-    mpc_exp(base, base, MPC_RNDNN);
-    mpc_ui_div(inverse, 1u, endpoint, MPC_RNDNN);
-    mpc_sqr(inverse_square, inverse, MPC_RNDNN);
-
-    mpc_mul(term, base, endpoint, MPC_RNDNN);
-    mpc_div(term, term, pole, MPC_RNDNN);
-    mpc_add(sum, sum, term, MPC_RNDNN);
-    if (derivative) {
-        mpc_ui_div(temporary, 1u, pole, MPC_RNDNN);
-        mpc_add(temporary, temporary, logarithm, MPC_RNDNN);
-        mpc_mul(temporary, temporary, term, MPC_RNDNN);
-        mpc_sub(derivative, derivative, temporary, MPC_RNDNN);
-    }
-    mpc_div_2ui(term, base, 1u, MPC_RNDNN);
-    mpc_add(sum, sum, term, MPC_RNDNN);
-    if (derivative) {
-        mpc_mul(temporary, term, logarithm, MPC_RNDNN);
-        mpc_sub(derivative, derivative, temporary, MPC_RNDNN);
-    }
-
-    /* U_k = (s)_(2k-1) z^(-s-2k+1), Q_k = (s+2k-1)(s+2k)/z^2. */
-    mpc_mul(base, base, inverse, MPC_RNDNN);
-    mpc_mul(scaled, base, argument, MPC_RNDNN);
-    if (derivative) {
-        mpc_mul(temporary, argument, logarithm, MPC_RNDNN);
-        mpc_ui_sub(temporary, 1u, temporary, MPC_RNDNN);
-        mpc_mul(scaled_derivative, base, temporary, MPC_RNDNN);
-        mpc_mul_ui(factor_derivative, argument, 2u, MPC_RNDNN);
-        mpc_add_ui(factor_derivative, factor_derivative, 3u, MPC_RNDNN);
-        mpc_mul(factor_derivative, factor_derivative, inverse_square, MPC_RNDNN);
-        mpc_mul_ui(derivative_increment, inverse_square, 4u, MPC_RNDNN);
-    }
-    mpc_add_ui(factor, argument, 1u, MPC_RNDNN);
-    mpc_add_ui(temporary, argument, 2u, MPC_RNDNN);
-    mpc_mul(factor, factor, temporary, MPC_RNDNN);
-    mpc_mul(factor, factor, inverse_square, MPC_RNDNN);
-    mpc_mul_ui(increment, argument, 4u, MPC_RNDNN);
-    mpc_add_ui(increment, increment, 10u, MPC_RNDNN);
-    mpc_mul(increment, increment, inverse_square, MPC_RNDNN);
-    mpc_mul_ui(second_difference, inverse_square, 8u, MPC_RNDNN);
-
-    for (size_t k = 1u; k <= budget; ++k) {
-        mpfr_prec_t precision = zeta_tail_precision(scaled, derivative ? scaled_derivative : NULL, k, work);
-        if (mpfr_get_prec(bernoulli) != precision) mpfr_set_prec(bernoulli, precision);
-        if (mpc_get_prec(term) != precision) mpc_set_prec(term, precision);
-        if (shortened) {
-            number_mpc_abs_upper(norm, sum);
-            if (!mpfr_number_p(norm) || mpfr_cmp_ui(norm, 65536u) > 0) break;
-            if (derivative) {
-                number_mpc_abs_upper(norm, derivative);
-                if (!mpfr_number_p(norm) || mpfr_cmp_ui(norm, 65536u) > 0) break;
-            }
-            number_mpc_abs_upper(norm, scaled);
-            if (derivative) {
-                number_mpc_abs_upper(bound, scaled_derivative);
-                if (mpfr_greater_p(bound, norm)) mpfr_set(norm, bound, MPFR_RNDU);
-            }
-            mpfr_div_2ui(norm, norm, 5u * k, MPFR_RNDU);
-            if (!mpfr_number_p(norm) || mpfr_cmp_ui(norm, 1u) > 0) break;
-            /* After scaling U_k by 32^(-k), |B_(2k)/(2k)!|*32^k < 4. State roundoff is
-             * absolute in this scale, so it remains meaningful at zeros and under cancellation. */
-            mpfr_mul_ui(bound, state_error, 4u, MPFR_RNDU);
-            mpfr_add(total_error, total_error, bound, MPFR_RNDU);
-            mpfr_add(total_error, total_error, unit_error, MPFR_RNDU);
-            mpfr_prec_round(mpc_realref(scaled), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(scaled), precision, MPFR_RNDN);
-            if (derivative) {
-                mpfr_prec_round(mpc_realref(scaled_derivative), precision, MPFR_RNDN);
-                mpfr_prec_round(mpc_imagref(scaled_derivative), precision, MPFR_RNDN);
-            }
-            if (mpc_get_prec(temporary) != precision) mpc_set_prec(temporary, precision);
-            if (mpc_get_prec(rounded_factor) != precision) {
-                mpc_set_prec(rounded_factor, precision); mpc_set_prec(rounded_derivative, precision);
-            }
-            mpc_set(rounded_factor, factor, MPC_RNDNN);
-            if (derivative) mpc_set(rounded_derivative, factor_derivative, MPC_RNDNN);
-            for (unsigned i = 0; i < 4; ++i)
-                if (mpfr_get_prec(scratch[i]) != precision) mpfr_set_prec(scratch[i], precision);
-        }
-        if (number_coefficient_normalised(bernoulli, k)) break;
-        mpc_mul_fr(term, scaled, bernoulli, MPC_RNDNN);
-        mpc_add(sum, sum, term, MPC_RNDNN);
-        bool small = zeta_tail_small(term, target, guard);
-        if (derivative) {
-            mpc_mul_fr(term, scaled_derivative, bernoulli, MPC_RNDNN);
-            mpc_add(derivative, derivative, term, MPC_RNDNN);
-            small = small && zeta_tail_small(term, target, guard);
-        }
-        if (k >= 4u && small) {
-            if (!shortened) status = 0;
-            else {
-                mpfr_set_ui_2exp(bound, 1u, -target - 32, MPFR_RNDD);
-                if (mpfr_number_p(total_error) && mpfr_lessequal_p(total_error, bound)) status = 0;
-            }
-            break;
-        }
-        if (shortened) {
-            number_mpc_abs_upper(multiplier, factor);
-            if (derivative) {
-                number_mpc_abs_upper(norm, factor_derivative);
-                mpfr_add(multiplier, multiplier, norm, MPFR_RNDU);
-            }
-            mpfr_div_2ui(multiplier, multiplier, 5u, MPFR_RNDU);
-            if (!mpfr_number_p(multiplier) || mpfr_cmp_ui(multiplier, 16u) > 0) break;
-            mpfr_mul(state_error, state_error, multiplier, MPFR_RNDU);
-            mpfr_add(state_error, state_error, unit_error, MPFR_RNDU);
-        }
-        if (derivative) {
-            if (shortened) {
-                number_mpc_mul_guarded(temporary, scaled, rounded_derivative, scratch);
-                number_mpc_mul_guarded(scaled_derivative, scaled_derivative, rounded_factor, scratch);
-            } else {
-                mpc_mul(temporary, scaled, factor_derivative, MPC_RNDNN);
-                mpc_mul(scaled_derivative, scaled_derivative, factor, MPC_RNDNN);
-            }
-            mpc_add(scaled_derivative, scaled_derivative, temporary, MPC_RNDNN);
-            mpc_add(factor_derivative, factor_derivative, derivative_increment, MPC_RNDNN);
-        }
-        if (shortened) number_mpc_mul_guarded(scaled, scaled, rounded_factor, scratch);
-        else mpc_mul(scaled, scaled, factor, MPC_RNDNN);
-        mpc_add(factor, factor, increment, MPC_RNDNN);
-        mpc_add(increment, increment, second_difference, MPC_RNDNN);
-    }
-
-done:
-    if (shortened && !status) {
-        number_mpc_abs_upper(norm, sum);
-        bool bounded = mpfr_number_p(norm) && mpfr_cmp_ui(norm, 65536u) <= 0;
-        if (derivative) {
-            number_mpc_abs_upper(norm, derivative);
-            bounded = bounded && mpfr_number_p(norm) && mpfr_cmp_ui(norm, 65536u) <= 0;
-        }
-        if (!bounded) status = -1;
-    }
-    if (shortened) {
-        mpfr_clears(state_error, total_error, unit_error, norm, multiplier, bound, (mpfr_ptr)0);
-        for (unsigned i = 0; i < 4; ++i) mpfr_clear(scratch[i]);
-        mpc_clear(rounded_derivative); mpc_clear(rounded_factor);
-    }
-    mpfr_clear(bernoulli);
-    mpc_clear(temporary); mpc_clear(derivative_increment); mpc_clear(factor_derivative);
-    mpc_clear(second_difference); mpc_clear(increment); mpc_clear(factor);
-    mpc_clear(scaled_derivative); mpc_clear(scaled); mpc_clear(term); mpc_clear(pole);
-    mpc_clear(inverse_square); mpc_clear(inverse); mpc_clear(base); mpc_clear(logarithm);
-    return status;
-}
-
-/* Commit shortened state only after its propagated arithmetic error fits the guarded absolute budget. */
-bool number_zeta_tail_short(mpc_ptr sum, mpc_ptr derivative, mpc_srcptr argument, mpc_srcptr endpoint,
-                            mpfr_prec_t target, size_t budget, unsigned guard)
-{
-    mpfr_prec_t work = mpc_get_prec(sum);
-    if (target < 1024 || target > 8192 || work < target + 128 || work > target + 512 ||
-        budget > 8192 || mpfr_cmp_ui(mpc_realref(endpoint), 64u) < 0) return false;
-    mpfr_t norm, bound;
-    mpfr_inits2(64, norm, bound, (mpfr_ptr)0);
-    number_mpc_abs_upper(norm, argument);
-    bool ok = mpfr_number_p(norm) && mpfr_cmp_ui(norm, 16u) <= 0;
-    number_mpc_abs_upper(norm, sum);
-    ok = ok && mpfr_number_p(norm) && mpfr_cmp_ui(norm, 65536u) <= 0;
-    if (derivative) {
-        number_mpc_abs_upper(norm, derivative);
-        ok = ok && mpfr_number_p(norm) && mpfr_cmp_ui(norm, 65536u) <= 0;
-    }
-    number_mpc_abs_upper(norm, endpoint);
-    ok = ok && mpfr_number_p(norm) && mpfr_cmp_ui(norm, 65536u) <= 0;
-    mpfr_abs(norm, mpc_imagref(endpoint), MPFR_RNDU);
-    mpfr_div_2ui(bound, mpc_realref(endpoint), 2u, MPFR_RNDD);
-    ok = ok && mpfr_lessequal_p(norm, bound);
-    mpfr_clears(norm, bound, (mpfr_ptr)0);
+    NUM_SCOPE(scope);
+    if (!scope) return false;
+    number_zeta_work_t input = {0};
+    numf_t *owned[3] = {0}, *values[2] = {0}, *slopes[2] = {0};
+    bool ok = capture_work(source, working, &input, owned) &&
+              numc_zeta_work_parts(input.source, input.offset, input.working, input.pole_working, values, slopes);
+    numf_clear(owned, 3);
     if (!ok) return false;
-    mpc_t value, slope;
-    mpc_init2(value, work); mpc_init2(slope, work);
-    mpc_set(value, sum, MPC_RNDNN);
-    if (derivative) mpc_set(slope, derivative, MPC_RNDNN);
-    ok = !zeta_tail_evaluate(value, derivative ? slope : NULL, argument, endpoint, target, budget, guard, true);
-    if (ok) {
-        mpc_set(sum, value, MPC_RNDNN);
-        if (derivative) mpc_set(derivative, slope, MPC_RNDNN);
+    bool real = num_backend_of(&source)->kind != NUMBER_COMPLEX;
+    number_t sum = publish_work_pair(values, real);
+    number_t derivative = publish_work_pair(slopes, real);
+    if (!num_is_valid(sum) || !num_is_valid(derivative)) return false;
+    return leave_with_pair(&scope, sum, derivative, value, slope);
+}
+
+/* The forward scope retains captures while the two expansions share only same-point transient powers. */
+static bool zeta_refine_work(number_t source, size_t lower, size_t higher, number_t values[2], number_t slopes[2])
+{
+    number_zeta_work_t inputs[2] = {0};
+    numf_t *owned[2][3] = {{0}}, *raw_values[2][2] = {{0}}, *raw_slopes[2][2] = {{0}};
+    bool ok = capture_work(source, lower, inputs, owned[0]) &&
+              capture_work(source, higher, inputs + 1, owned[1]) &&
+              numc_zeta_work_pair(inputs, raw_values, slopes ? raw_slopes : NULL);
+    for (unsigned i = 0; i < 2; ++i) numf_clear(owned[i], 3);
+    if (!ok) return false;
+    bool real = num_backend_of(&source)->kind != NUMBER_COMPLEX;
+    for (unsigned i = 0; i < 2; ++i) {
+        values[i] = publish_work_pair(raw_values[i], real);
+        if (slopes) slopes[i] = publish_work_pair(raw_slopes[i], real);
+        ok = num_is_valid(values[i]) && (!slopes || num_is_valid(slopes[i])) && ok;
     }
-    mpc_clear(slope); mpc_clear(value);
     return ok;
 }
 
-/* Add the checked tail when supported, retaining the full-state recurrence as the general fallback. */
-int number_zeta_tail(mpc_ptr sum, mpc_ptr derivative, mpc_srcptr argument, mpc_srcptr endpoint,
-                     mpfr_prec_t target, size_t budget, unsigned guard)
+/* Integral identities settle exact zeros without trying to agree two unrelated tiny EM residuals. */
+static number_t value_identity(number_t source, size_t bits, bool *handled)
 {
-    if (derivative && number_zeta_tail_short(sum, derivative, argument, endpoint, target, budget, guard)) return 0;
-    return zeta_tail_evaluate(sum, derivative, argument, endpoint, target, budget, guard, false);
+    *handled = false;
+    if (!num_is_real(source) || !num_is_integer(source)) return (number_t){0};
+    double integer = num_to_double(source);
+    number_t result = {0};
+    if (integer <= -2 && integer >= -64 && !((long)integer % 2)) {
+        *handled = true;
+        result = num_new_with_prec_bits(bits);
+    } else if (integer > (double)bits + 2) {
+        /* zeta(n)-1 < 2^(1-n) lies strictly below half an ulp at one. */
+        *handled = true;
+        result = num_float_publish(numf_small(1, bits));
+    } else if (integer == 0) {
+        *handled = true;
+        result = num_float_publish(numf_from_fraction(NUM_NEG_ONE, NUM_TWO, bits));
+    }
+    if (num_is_valid(result) && num_backend_of(&source)->kind == NUMBER_COMPLEX)
+        result = num_create_from_parts(result, NUM_ZERO);
+    return result;
 }
 
-static bool zeta_real_tail_small(mpfr_srcptr term, mpfr_prec_t target, unsigned guard)
+/* Zeta'(0)=-log(2*pi)/2; binary scaling introduces no second significand rounding. */
+static number_t zero_slope(number_t source, size_t bits)
 {
-    return mpfr_number_p(term) && (mpfr_zero_p(term) || mpfr_get_exp(term) <= -target - guard - 1);
+    number_t constant = num_const_prec(NUM_2PI, bits);
+    number_t logarithm = num_is_valid(constant) ? num_log(constant) : (number_t){0};
+    number_t result = num_is_valid(logarithm) ? num_neg(num_ldexp(logarithm, -1)) : (number_t){0};
+    if (num_is_valid(result) && num_backend_of(&source)->kind == NUMBER_COMPLEX)
+        result = num_create_from_parts(result, NUM_ZERO);
+    return result;
 }
 
-/* |B_(2k)/(2k)!| < 4/32^k; only coefficient products lose bits, never the recurrence or accumulator. */
-static mpfr_prec_t zeta_real_tail_precision(mpfr_srcptr scaled, mpfr_srcptr derivative,
-                                           size_t index, mpfr_prec_t work)
+/* Choose useful initial work from original endpoint distances, before capture can erase them.
+ * Near a trivial zero, the real displacement is linear and an imaginary displacement enters
+ * the real projection quadratically. The pole's regular part is evaluated separately in the
+ * worker, so it needs no distance-dependent surplus. The extra endpoint growth allowance avoids
+ * repeatedly constructing coarse expansions which cannot resolve those small components.
+ * This only selects starting work; the tail majorants and independent wider agreement remain. */
+static bool cancellation_guard(number_t source, size_t *initial, size_t *separation)
 {
-    if (work < 640 || work > 65536 || index > 65536 || !mpfr_number_p(scaled)) return work;
-    mpfr_exp_t exponent = mpfr_zero_p(scaled) ? 0 : mpfr_get_exp(scaled);
-    if (derivative) {
-        if (!mpfr_number_p(derivative)) return work;
-        mpfr_exp_t other = mpfr_zero_p(derivative) ? 0 : mpfr_get_exp(derivative);
-        if (other > exponent) exponent = other;
+    number_t real = num_real_part(source), imaginary = num_imag_part(source);
+    if (!num_is_valid(real) || !num_is_valid(imaginary)) return false;
+    double estimate = num_to_double(real);
+    if (!isfinite(estimate) || estimate < -64 || estimate > 64) return true;
+    __int128 imaginary_exponent = binary_top(imaginary);
+    /* Positive real parts keep every finite Dirichlet magnitude below one. A modest
+     * height also keeps phase reduction short. Start with the same surplus as the
+     * positive integral path; independently rounded work still decides acceptance. */
+    if (estimate >= 0 && imaginary_exponent <= 4) { *initial = 48; *separation = 32; }
+    else if (estimate >= -2 && imaginary_exponent <= 4) {
+        /* On this short left strip, finite-sum growth costs only O(log(N)) bits.
+         * Start with16 extra guards; the same remainder and wider-rounding checks
+         * still accept or reject the trial, including near a trivial zero below. */
+        *initial = 64;
+        *separation = 32;
     }
-    mpfr_exp_t adjustment = exponent - 5 * (mpfr_exp_t)index + 32;
-    if (adjustment >= 0) return work;
-    return adjustment < 128 - work ? 128 : work + adjustment;
+    long centre = (long)(2 * round(estimate / 2));
+    bool pole = fabs(estimate - 1) < .25;
+    if (pole) centre = 1;
+    else if (centre > -2 || fabs(estimate - (double)centre) >= .25) return true;
+    bool non_real = !num_is_zero(imaginary);
+    if (pole) return true;
+    number_t distance = num_sub(real, num_create_from_long(centre));
+    if (!num_is_valid(distance)) return false;
+    __int128 a = binary_top(distance), exponent = a > imaginary_exponent ? a : imaginary_exponent;
+    if (exponent == INT64_MIN || exponent >= -24) return true;
+    __int128 required = -exponent * (non_real ? 2 : 1) + 16 * (labs(centre) + 1) + 96;
+    if (required > 16384) { errno = ERANGE; return false; }
+    if ((size_t)required > *initial) *initial = (size_t)required;
+    return true;
 }
 
-/* Add one guarded tail, using each endpoint exponential only once. */
-static int zeta_real_tail(mpfr_ptr sum, mpfr_ptr derivative, mpfr_srcptr argument, mpfr_srcptr endpoint,
-                     mpfr_prec_t target, size_t budget, unsigned guard)
+static number_t forward(number_t source, bool derivative, number_t *paired_slope)
 {
-    mpfr_prec_t work = mpfr_get_prec(sum);
-    mpfr_t logarithm, base, inverse, inverse_square, pole, term, scaled, scaled_derivative;
-    mpfr_t factor, increment, second_difference, factor_derivative, derivative_increment, temporary;
-    mpfr_t bernoulli;
-    mpfr_init2(logarithm, work); mpfr_init2(base, work); mpfr_init2(inverse, work);
-    mpfr_init2(inverse_square, work); mpfr_init2(pole, work); mpfr_init2(term, work);
-    mpfr_init2(scaled, work); mpfr_init2(scaled_derivative, work); mpfr_init2(factor, work);
-    mpfr_init2(increment, work); mpfr_init2(second_difference, work); mpfr_init2(factor_derivative, work);
-    mpfr_init2(derivative_increment, work); mpfr_init2(temporary, work);
-    mpfr_init2(bernoulli, work);
-    int status = -1;
-
-    mpfr_sub_ui(pole, argument, 1u, MPFR_RNDN);
-    if (mpfr_zero_p(pole)) {
-        mpfr_set_inf(sum, 1);
-        if (derivative) {
-            mpfr_set_inf(derivative, -1);
+    if (paired_slope) *paired_slope = (number_t){0};
+    number_t limit = {0};
+    int status = num_special_limit(source, derivative ? NUM_LIMIT_ZETA_DERIVATIVE : NUM_LIMIT_ZETA,
+                                    0, &limit);
+    if (status < 0) return (number_t){0};
+    if (status > 0) {
+        if (!paired_slope) return limit;
+        number_t slope = {0};
+        status = num_special_limit(source, NUM_LIMIT_ZETA_DERIVATIVE, 0, &slope);
+        if (status != 1) {
+            num_destroy(&limit);
+            if (!status) errno = EDOM;
+            return (number_t){0};
         }
-        status = 0;
-        goto done;
+        *paired_slope = slope;
+        return limit;
     }
-    mpfr_log(logarithm, endpoint, MPFR_RNDN);
-    mpfr_mul(base, argument, logarithm, MPFR_RNDN);
-    mpfr_neg(base, base, MPFR_RNDN);
-    mpfr_exp(base, base, MPFR_RNDN);
-    mpfr_ui_div(inverse, 1u, endpoint, MPFR_RNDN);
-    mpfr_sqr(inverse_square, inverse, MPFR_RNDN);
-
-    mpfr_mul(term, base, endpoint, MPFR_RNDN);
-    mpfr_div(term, term, pole, MPFR_RNDN);
-    mpfr_add(sum, sum, term, MPFR_RNDN);
-    if (derivative) {
-        mpfr_ui_div(temporary, 1u, pole, MPFR_RNDN);
-        mpfr_add(temporary, temporary, logarithm, MPFR_RNDN);
-        mpfr_mul(temporary, temporary, term, MPFR_RNDN);
-        mpfr_sub(derivative, derivative, temporary, MPFR_RNDN);
+    size_t bits = num_get_effective_prec_bits(source);
+    if (!bits || bits > 16384) { errno = ERANGE; return (number_t){0}; }
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    bool handled = false;
+    number_t identity = !derivative ? value_identity(source, bits, &handled) : (number_t){0};
+    if (handled && !num_is_valid(identity)) return (number_t){0};
+    if (num_is_valid(identity) && !paired_slope) return number_scope_result(&scope, identity);
+    if (num_is_zero(source)) {
+        number_t slope = zero_slope(source, bits);
+        if (!num_is_valid(slope)) return (number_t){0};
+        if (derivative) return number_scope_result(&scope, slope);
+        number_t result = {0};
+        if (leave_with_pair(&scope, identity, slope, &result, paired_slope)) return result;
+        return (number_t){0};
     }
-    mpfr_div_2ui(term, base, 1u, MPFR_RNDN);
-    mpfr_add(sum, sum, term, MPFR_RNDN);
-    if (derivative) {
-        mpfr_mul(temporary, term, logarithm, MPFR_RNDN);
-        mpfr_sub(derivative, derivative, temporary, MPFR_RNDN);
-    }
-
-    /* U_k = (s)_(2k-1) z^(-s-2k+1), Q_k = (s+2k-1)(s+2k)/z^2. */
-    mpfr_mul(base, base, inverse, MPFR_RNDN);
-    mpfr_mul(scaled, base, argument, MPFR_RNDN);
-    if (derivative) {
-        mpfr_mul(temporary, argument, logarithm, MPFR_RNDN);
-        mpfr_ui_sub(temporary, 1u, temporary, MPFR_RNDN);
-        mpfr_mul(scaled_derivative, base, temporary, MPFR_RNDN);
-        mpfr_mul_ui(factor_derivative, argument, 2u, MPFR_RNDN);
-        mpfr_add_ui(factor_derivative, factor_derivative, 3u, MPFR_RNDN);
-        mpfr_mul(factor_derivative, factor_derivative, inverse_square, MPFR_RNDN);
-        mpfr_mul_ui(derivative_increment, inverse_square, 4u, MPFR_RNDN);
-    }
-    mpfr_add_ui(factor, argument, 1u, MPFR_RNDN);
-    mpfr_add_ui(temporary, argument, 2u, MPFR_RNDN);
-    mpfr_mul(factor, factor, temporary, MPFR_RNDN);
-    mpfr_mul(factor, factor, inverse_square, MPFR_RNDN);
-    mpfr_mul_ui(increment, argument, 4u, MPFR_RNDN);
-    mpfr_add_ui(increment, increment, 10u, MPFR_RNDN);
-    mpfr_mul(increment, increment, inverse_square, MPFR_RNDN);
-    mpfr_mul_ui(second_difference, inverse_square, 8u, MPFR_RNDN);
-
-    for (size_t k = 1u; k <= budget; ++k) {
-        mpfr_prec_t precision = zeta_real_tail_precision(scaled, derivative ? scaled_derivative : NULL, k, work);
-        if (mpfr_get_prec(bernoulli) != precision) mpfr_set_prec(bernoulli, precision);
-        if (mpfr_get_prec(term) != precision) mpfr_set_prec(term, precision);
-        if (number_coefficient_normalised(bernoulli, k)) break;
-        mpfr_mul(term, scaled, bernoulli, MPFR_RNDN);
-        mpfr_add(sum, sum, term, MPFR_RNDN);
-        bool small = zeta_real_tail_small(term, target, guard);
-        if (derivative) {
-            mpfr_mul(term, scaled_derivative, bernoulli, MPFR_RNDN);
-            mpfr_add(derivative, derivative, term, MPFR_RNDN);
-            small = small && zeta_real_tail_small(term, target, guard);
+    /* For positive integral sources through64 the real finite sum is positive and bounded,
+     * and the differentiated sum has no large cancellation. The worker's absolute remainder
+     * bound2^(24-working) leaves24 guard bits at the first48-bit surplus. Retain independent
+     * wider agreement and all larger retries; other sources keep their existing guard policy. */
+    bool real_integer = num_is_real(source) && num_is_integer(source);
+    double estimate = real_integer ? num_to_double(source) : 0;
+    bool positive_integer = real_integer && estimate >= 2 && estimate <= 64;
+    size_t initial = positive_integer ? 48 : 96, separation = positive_integer ? 32 : 64;
+    if (!positive_integer && !cancellation_guard(source, &initial, &separation)) return (number_t){0};
+    if (bits + initial < 64) initial = 64 - bits;
+    for (size_t extra = initial; extra <= 16384 && bits + extra + separation <= 32768; extra *= 2) {
+        number_t values[2] = {0}, slopes[2] = {0};
+        if (!zeta_refine_work(source, bits + extra, bits + extra + separation,
+                              values, derivative || paired_slope ? slopes : NULL)) return (number_t){0};
+        number_t a = num_is_valid(identity) ? identity : num_const_prec(derivative ? slopes[0] : values[0], bits);
+        number_t b = num_is_valid(identity) ? num_clone(identity) : num_const_prec(derivative ? slopes[1] : values[1], bits);
+        if (!num_is_valid(a) || !num_is_valid(b)) return (number_t){0};
+        if (!num_eq(a, b)) continue;
+        /* The only real zeros are the exact negative even identities handled above. */
+        if (!derivative && !num_is_valid(identity) && num_is_real(source) && num_is_zero(b)) continue;
+        if (!paired_slope) return number_scope_result(&scope, b);
+        number_t da = num_const_prec(slopes[0], bits), db = num_const_prec(slopes[1], bits);
+        if (!num_is_valid(da) || !num_is_valid(db)) return (number_t){0};
+        if (num_eq(da, db)) {
+            number_t result = {0};
+            if (leave_with_pair(&scope, b, db, &result, paired_slope)) return result;
+            return (number_t){0};
         }
-        if (k >= 4u && small) {
-            status = 0;
-            break;
-        }
-        if (derivative) {
-            mpfr_mul(temporary, scaled, factor_derivative, MPFR_RNDN);
-            mpfr_mul(scaled_derivative, scaled_derivative, factor, MPFR_RNDN);
-            mpfr_add(scaled_derivative, scaled_derivative, temporary, MPFR_RNDN);
-            mpfr_add(factor_derivative, factor_derivative, derivative_increment, MPFR_RNDN);
-        }
-        mpfr_mul(scaled, scaled, factor, MPFR_RNDN);
-        mpfr_add(factor, factor, increment, MPFR_RNDN);
-        mpfr_add(increment, increment, second_difference, MPFR_RNDN);
     }
-
-done:
-    mpfr_clear(bernoulli);
-    mpfr_clear(temporary); mpfr_clear(derivative_increment); mpfr_clear(factor_derivative);
-    mpfr_clear(second_difference); mpfr_clear(increment); mpfr_clear(factor);
-    mpfr_clear(scaled_derivative); mpfr_clear(scaled); mpfr_clear(term); mpfr_clear(pole);
-    mpfr_clear(inverse_square); mpfr_clear(inverse); mpfr_clear(base); mpfr_clear(logarithm);
-    return status;
+    errno = ERANGE;
+    return (number_t){0};
 }
 
-/* Evaluate a real finite sum and its optional derivative before adding the shared guarded tail. */
-int number_zeta_real(mpfr_ptr out, mpfr_ptr derivative, mpfr_srcptr argument, mpfr_srcptr offset,
-                     size_t budget, unsigned guard)
+/* Evaluate the native forward value with independently guarded agreement. */
+number_t num_zeta(const number_t source)
 {
-    if (!mpfr_number_p(argument) || (offset && (!mpfr_number_p(offset) || mpfr_sgn(offset) <= 0))) return -1;
-    mpfr_prec_t target = mpfr_get_prec(out), work = target + 128;
-    unsigned long count = 128ul + (target > 512 ? (unsigned long)(target - 512) / 8ul : 0ul);
-    mpfr_t sum, slope, endpoint, term;
-    mpfr_inits2(work, sum, slope, endpoint, term, (mpfr_ptr)0);
-    if (!offset) {
-        number_zeta_finite_sum_real(sum, derivative ? slope : NULL, argument, count);
-        mpfr_set_ui(endpoint, count, MPFR_RNDN);
-    } else {
-        mpc_t key_offset, key_exponent, value, log_value;
-        mpc_init2(key_offset, work); mpc_init2(key_exponent, work);
-        mpc_init2(value, work); mpc_init2(log_value, work);
-        mpc_set_fr(key_offset, offset, MPC_RNDNN); mpc_set_fr(key_exponent, argument, MPC_RNDNN);
-        mpfr_set_zero(sum, 1); mpfr_set_zero(slope, 1);
-        bool blocked = (!mpfr_integer_p(argument) || derivative) &&
-            number_zeta_shifted_sum(value, derivative ? log_value : NULL, key_exponent, key_offset, count);
-        if (blocked) {
-            mpfr_set(sum, mpc_realref(value), MPFR_RNDN);
-            if (derivative) mpfr_set(slope, mpc_realref(log_value), MPFR_RNDN);
+    return forward(source, false, NULL);
+}
+
+/* Reuse the forward expansion's analytic derivative recurrence. */
+number_t num_zetap(const number_t source)
+{
+    return forward(source, true, NULL);
+}
+
+/* Share both finite sums, coefficients and refinement passes for independent value and slope owners. */
+number_t num_zeta_pair(const number_t source, number_t *derivative)
+{
+    return derivative ? forward(source, false, derivative) : num_zeta(source);
+}
+
+static number_t native_trial(long double real, long double imaginary, size_t bits)
+{
+    number_t a = num_float_publish(numf_from_qfloat(qf_from_double((double)real), bits));
+    number_t b = num_float_publish(numf_from_qfloat(qf_from_double((double)imaginary), bits));
+    return num_create_from_parts(a, b);
+}
+
+static number_t refine(number_t original, int index, const number_zeta_box_t *box, size_t bits, size_t extra)
+{
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    size_t work = bits + extra;
+    size_t budget = work < 128 ? work : 128;
+    number_t point = native_trial((box->left + box->right) / 2, (box->bottom + box->top) / 2, budget);
+    for (unsigned iteration = 0; iteration < 64; ++iteration) {
+        if (!number_work_step("Indexed zeta refinement")) return (number_t){0};
+        /* Early corrections cannot use thousands of significand bits from the coarse box seed.
+         * Recapture the original target as work grows; only full-budget corrections can accept,
+         * and final box containment and the independent wider rounding remain unchanged. */
+        number_t target = capture(original, budget);
+        if (index < 0) target = num_conj(target);
+        if (!num_is_valid(target)) return (number_t){0};
+        number_t value, slope;
+        if (!zeta_work(point, budget, &value, &slope)) return (number_t){0};
+        number_t correction = num_div(num_sub(value, target), slope);
+        point = num_sub(point, correction);
+        if (!num_is_valid(point)) return point;
+        if (budget == work && tiny(num_abs(correction), -(long)bits - 40)) {
+            double real = num_to_double(num_real_part(point)), imag = num_to_double(num_imag_part(point));
+            if (real <= box->left || real >= box->right || imag <= box->bottom || imag >= box->top) break;
+            if (index < 0) point = num_conj(point);
+            if (num_set_prec_bits(&point, bits)) return (number_t){0};
+            return number_scope_result(&scope, point);
         }
-        for (unsigned long n = 0; !blocked && n < count; ++n) {
-            number_dirichlet_power(value, key_offset, key_exponent, n);
-            mpfr_add(sum, sum, mpc_realref(value), MPFR_RNDN);
-            if (derivative) {
-                number_zeta_logarithm(log_value, key_offset, n);
-                mpfr_mul(term, mpc_realref(value), mpc_realref(log_value), MPFR_RNDN);
-                mpfr_sub(slope, slope, term, MPFR_RNDN);
-            }
+        if (budget < work) {
+            budget = budget > work / 2 ? work : budget * 2;
+            if (num_set_prec_bits(&point, budget)) return (number_t){0};
         }
-        mpfr_add_ui(endpoint, offset, count, MPFR_RNDN);
-        mpc_clear(log_value); mpc_clear(value); mpc_clear(key_exponent); mpc_clear(key_offset);
     }
-    int status = zeta_real_tail(sum, derivative ? slope : NULL, argument, endpoint, target, budget, guard);
-    if (!status) {
-        mpfr_set(out, sum, MPFR_RNDN);
-        if (derivative) mpfr_set(derivative, slope, MPFR_RNDN);
+    errno = ERANGE;
+    return (number_t){0};
+}
+
+enum { ZETA_BOX_CACHE_SLOTS = 64 };
+
+typedef struct _zeta_box_cache_entry_t {
+    long double target[2], radius, right;
+    number_zeta_box_t box;
+    unsigned index;
+    bool real_target, valid;
+} zeta_box_cache_entry_t;
+
+static _Thread_local zeta_box_cache_entry_t box_cache[ZETA_BOX_CACHE_SLOTS];
+
+static bool inverse_checkpoint(void *context)
+{
+    (void)context;
+    return number_work_step("Indexed zeta contour");
+}
+
+/* Hash numerical words, never long-double padding; exact field comparisons resolve collisions. */
+static size_t box_slot(const long double target[2], long double radius, long double right,
+                        unsigned index, bool real_target)
+{
+    double real = (double)target[0], imaginary = (double)target[1];
+    uint64_t words[2];
+    memcpy(words, &real, sizeof(real)); memcpy(words + 1, &imaginary, sizeof(imaginary));
+    int exponent = 0;
+    long double fraction = frexpl(radius, &exponent);
+    uint64_t mantissa = (uint64_t)ldexpl(fraction, 63);
+    uint64_t key = words[0] ^ (words[1] << 17 | words[1] >> 47) ^ mantissa;
+    key ^= (uint64_t)(uint32_t)exponent << 32;
+    key ^= (uint64_t)(unsigned)right << 1 ^ (uint64_t)index << 16 ^ real_target;
+    key ^= key >> 30; key *= UINT64_C(0xbf58476d1ce4e5b9);
+    key ^= key >> 27; key *= UINT64_C(0x94d049bb133111eb);
+    key ^= key >> 31;
+    return (size_t)(key & (ZETA_BOX_CACHE_SLOTS - 1));
+}
+
+/* The winding proof includes the complete target-error ball, so its ordinal box is valid for
+ * every original source covered by that identical probe request. Precision is deliberately absent
+ * from the key: only the coarse certificate is reused. Refinement always receives the original
+ * target and final bit budget. The shared helper already caches exact-zero rectangles. */
+static bool indexed_box(const long double target[2], long double radius, long double right,
+                        bool real_target, unsigned index, number_zeta_box_t *result)
+{
+    zeta_box_cache_entry_t *entry = NULL;
+    bool zero = radius == 0 && target[0] == 0 && target[1] == 0;
+    if (!zero && isfinite(target[0]) && isfinite(target[1]) && isfinite(radius) && radius >= 0 &&
+        isfinite(right) && right > 1 && right <= 64) {
+        entry = box_cache + box_slot(target, radius, right, index, real_target);
+        if (entry->valid && entry->target[0] == target[0] && entry->target[1] == target[1] &&
+            entry->radius == radius && entry->right == right && entry->index == index &&
+            entry->real_target == real_target) {
+            *result = entry->box;
+            return true;
+        }
     }
-    mpfr_clears(sum, slope, endpoint, term, (mpfr_ptr)0);
-    return status;
+    if (!number_zeta_indexed_box(target, radius, right, real_target, index, inverse_checkpoint, NULL, result))
+        return false;
+    if (entry)
+        *entry = (zeta_box_cache_entry_t){.target = {target[0], target[1]}, .radius = radius, .right = right,
+            .box = *result, .index = index, .real_target = real_target, .valid = true};
+    return true;
+}
+
+/* Count by height before refining: Newton alone cannot assign a stable ordinal. */
+number_t num_zetainvn(const number_t target, const number_t n)
+{
+    if (!number_work_step("Indexed zeta inverse")) return (number_t){0};
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    double ordinal = num_to_double(n);
+    if (!num_is_finite(target) || !num_is_real(n) || !num_is_integer(n) ||
+        !isfinite(ordinal) || ordinal == 0 || fabs(ordinal) > 512) { errno = EDOM; return (number_t){0}; }
+    int index = (int)ordinal;
+    size_t bits = num_get_effective_prec_bits(target);
+    if (!bits || bits > 8192) { errno = ERANGE; return (number_t){0}; }
+    number_t delta = num_sub(target, NUM_ONE);
+    __int128 real_exp = INT64_MIN, imag_exp = INT64_MIN;
+    number_t real_delta = num_real_part(delta), imag_delta = num_imag_part(delta);
+    if (!num_is_zero(real_delta)) real_exp = binary_top(real_delta);
+    if (!num_is_zero(imag_delta)) imag_exp = binary_top(imag_delta);
+    __int128 largest = real_exp > imag_exp ? real_exp : imag_exp;
+    long double right = num_is_zero(delta) ? 4 : largest >= 2 ? 2 : largest < -60 ? 65 : 4 - (long double)largest;
+    number_t coarse_target = capture(target, 128);
+    if (!num_is_valid(coarse_target)) return coarse_target;
+    long double coarse[] = {num_to_double(num_real_part(coarse_target)), num_to_double(num_imag_part(coarse_target))};
+    if (index < 0) coarse[1] = -coarse[1];
+    long double error = num_is_zero(target) || num_eq(target, NUM_ONE) ? 0 :
+        hypotl(coarse[0], coarse[1]) * 0x1p-48L + 0x1p-100L;
+    number_zeta_box_t box;
+    if (!indexed_box(coarse, error, right, num_is_real(target),
+        (unsigned)abs(index), &box)) return (number_t){0};
+    number_t a = refine(target, index, &box, bits, 96);
+    if (!num_is_valid(a)) return a;
+    number_t b = refine(target, index, &box, bits, 160);
+    if (!num_is_valid(b)) return b;
+    if (!num_eq(a, b)) { errno = ERANGE; return (number_t){0}; }
+    return number_scope_result(&scope, b);
+}
+
+/* Preserve the real monotone branch; only mathematical domain selection invokes index +1. */
+number_t num_zetainv(const number_t target)
+{
+    if (!num_is_finite(target)) { errno = EDOM; return (number_t){0}; }
+    if (!num_is_real(target))
+        return number_inverse_continued(target, NUM_ONE, NUMBER_INVERSE_ZETA, num_get_effective_prec_bits(target));
+    if (num_le(target, NUM_ONE)) return num_zetainvn(target, NUM_ONE);
+    return num_invzetah_s(target, NUM_ONE);
 }

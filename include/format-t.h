@@ -369,9 +369,9 @@ fmt_arg_t fmt_named(const char *name, fmt_arg_t value);
 /** @brief Internal numerical constructor selection; the number header enables its own association. */
 #define MARS_FMT_SELECT_NUM_(value, next) next
 
-#ifndef MARS_FMT_SELECT_NUM2_
-/** @brief Internal independent numerical constructor selection, enabled by its owning type header. */
-#define MARS_FMT_SELECT_NUM2_(value, next) next
+#ifndef MARS_FMT_SELECT_REFERENCE_
+/** @brief Optional reference-type constructor selection, enabled only by a reference header. */
+#define MARS_FMT_SELECT_REFERENCE_(value, next) next
 #endif
 
 #ifndef MARS_FMT_SELECT_QUANTITY_
@@ -405,7 +405,7 @@ fmt_arg_t fmt_named(const char *name, fmt_arg_t value);
 
 /** @brief Compose the enabled constructor selections; inactive hooks add no type or runtime dependency. */
 #define MARS_FMT_EXTENDED_(value) \
-    MARS_FMT_SELECT_QF_(value, MARS_FMT_SELECT_QC_(value, MARS_FMT_SELECT_NUM_(value, MARS_FMT_SELECT_NUM2_(value, \
+    MARS_FMT_SELECT_QF_(value, MARS_FMT_SELECT_QC_(value, MARS_FMT_SELECT_NUM_(value, MARS_FMT_SELECT_REFERENCE_(value, \
     MARS_FMT_SELECT_MAT_(value, MARS_FMT_SELECT_EXPR_(value, MARS_FMT_SELECT_DATETIME_(value, \
     MARS_FMT_SELECT_EQU_(value, MARS_FMT_SELECT_TeX_(value, MARS_FMT_SELECT_TS_(value, \
     MARS_FMT_SELECT_QUANTITY_(value, fmt_arg_pointer)))))))))))
@@ -673,12 +673,12 @@ fmt_scan_arg_t fmt_scan_adapted_target(const char *name, void *destination, cons
 /** @brief Numerical-module input selection hook, enabled by its owning type header. */
 #define MARS_SCAN_SELECT_NUM_(value, next) next
 #endif
-#ifndef MARS_SCAN_SELECT_NUM2_
-/** @brief Independent numerical-module input selection hook, enabled by its owning type header. */
-#define MARS_SCAN_SELECT_NUM2_(value, next) next
+#ifndef MARS_SCAN_SELECT_REFERENCE_
+/** @brief Optional reference-type input selection hook, enabled by its owning type header. */
+#define MARS_SCAN_SELECT_REFERENCE_(value, next) next
 #endif
 /** @brief Resolve a module-owned input adapter without evaluating the destination expression. */
-#define MARS_SCAN_ADAPTER_(value) MARS_SCAN_SELECT_NUM2_(value, MARS_SCAN_SELECT_NUM_(value, NULL))
+#define MARS_SCAN_ADAPTER_(value) MARS_SCAN_SELECT_REFERENCE_(value, MARS_SCAN_SELECT_NUM_(value, NULL))
 
 /** @brief Internal writable-type selection; pointer variables cannot masquerade as character arrays. */
 #define MARS_SCAN_TYPE_(value) _Generic(&(value), \

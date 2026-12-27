@@ -11,9 +11,9 @@
 
 #include "computation-t.h"
 #define MARS_SHARED_NUMBER_STORAGE_INTERNAL_ACCESS
-#include "internal/number_storage_internal.h"
+#include "number_storage_internal.h"
 #define MARS_SHARED_NUMBER_FORMAT_INTERNAL_ACCESS
-#include "internal/number_format_internal.h"
+#include "number_format_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_constants_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS

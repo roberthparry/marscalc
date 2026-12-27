@@ -1,684 +1,625 @@
 /**
  * @file number_lerch.c
- * @brief Guarded real, blocked and finite rational evaluations of Lerch's transcendent.
+ * @brief Original-source Lerch dispatch, exact generating polynomials and guarded finite disk work.
  *
- * @par Checked finite rational evaluations of Lerch's transcendent at non-positive integer orders.
- *
- * For s=-m, applying a+z*d/dz repeatedly to 1/(1-z) gives P_m(z)/(1-z)^(m+1). A descending
- * coefficient recurrence constructs P_m without numerical differentiation or an infinite series. Extra working
- * precision and a uniform absolute error bound cover coefficient growth, cancellation and the denominator.
- * The number module uses this bounded attempt for real and complex arguments; failures leave its checked
- * defining-series fallback in charge. Short dyadic components use exact Gaussian-integer coefficients, with
- * only the final rational divisions rounded. Input conversions and coefficient storage are local and released on return.
- *
- * @par Guarded MPFR defining sums for real Lerch parameters.
- *
- * Positive offsets keep every inverse power real. Short Horner blocks and decreasing coefficient precision
- * reduce arithmetic work while directed geometric-tail and roundoff bounds check the final relative accuracy.
- * The bounded inverse-power cache retains its exact MPC keys, but real cache misses and all accumulation use
- * MPFR. No input or cache storage escapes; unsupported domains remain the caller's responsibility.
- *
- * @par Weighted binomial blocks for high-precision Lerch defining sums.
- *
- * Groups consecutive terms around a common centre. A binomial recurrence supplies their inverse powers,
- * while moments of the finite geometric weights sum the whole block without evaluating each power separately.
- * Moments belong to the current call and are generated lazily, with bounded storage. Geometric bounds cover
- * each binomial remainder and the infinite defining-series tail; an absolute roundoff budget covers shortened
- * arithmetic and cancellation. Unsupported parameters or an exhausted budget leave the ordinary series in charge.
- * A single checked result, bounded to small input significands, preserves cheap unchanged-input evaluations.
- * Cold and changing-input evaluation uses the block algorithm independently of that result. This implementation
- * is private to the number module; callers receive copies and no moment storage escapes.
- * Symmetric geometric-weight pairs halve moment updates. Fixed-point integer weights retain separate even
- * and odd moments, with extra fractional bits bounding truncation independently of cancellation.
+ * Original exact, named and Cartesian source coordinates survive every guarded attempt. Non-positive
+ * integer orders retain exact rational generating functions when all operands are exact. Other disk
+ * values require component error-endpoint decisions and independently wider agreement before publication.
+ * Selected accuracy and timing evidence is recorded separately; no external numerical implementation is used.
  */
-#include <pthread.h>
+#include <errno.h>
+#include <limits.h>
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
-#define MARS_NUMBER_INTERNAL_ACCESS
-#include "number_internal.h"
+#include "number-t.h"
+#define MARS_NUMBER_DISPATCH_INTERNAL_ACCESS
+#include "number_dispatch.h"
+#define MARS_NUMBER_INTEGER_INTERNAL_ACCESS
+#include "number_integer.h"
+#define MARS_NUMBER_COMPLEX_INTERNAL_ACCESS
+#include "number_complex.h"
+#define MARS_NUMBER_NUMERIC_INTERNAL_ACCESS
+#include "number_numeric.h"
+#define MARS_NUMBER_SCOPE_INTERNAL_ACCESS
+#include "number_scope.h"
+#define MARS_NUMBER_LERCH_INTERNAL_ACCESS
+#include "number_lerch.h"
 
-typedef struct _lerch_gaussian_t lerch_gaussian_t;
-struct _lerch_gaussian_t {
-    mpz_t real, imaginary;
-};
+typedef struct {
+    number_t inputs[3];
+    numr_t scalar[3], zero;
+    const numr_t *parts[3][2];
+    size_t precision, guard;
+    int index;
+    bool integral, real, cartesian, named;
+} request_t;
 
-static void lerch_gaussian_init(lerch_gaussian_t *value)
+/* Integer-order generating functions retain exact original polynomial arithmetic. */
+static number_t rational_polynomial(number_t z, number_t a, unsigned degree)
 {
-    mpz_init(value->real); mpz_init(value->imaginary);
-}
-
-static void lerch_gaussian_clear(lerch_gaussian_t *value)
-{
-    mpz_clear(value->imaginary); mpz_clear(value->real);
-}
-
-/* Three disjoint temporaries permit either operand to alias the result. */
-static void lerch_gaussian_multiply(lerch_gaussian_t *out, const lerch_gaussian_t *left,
-                                     const lerch_gaussian_t *right, mpz_t *scratch)
-{
-    mpz_mul(scratch[0], left->real, right->real);
-    mpz_mul(scratch[1], left->imaginary, right->imaginary);
-    mpz_mul(scratch[2], left->real, right->imaginary);
-    mpz_addmul(scratch[2], left->imaginary, right->real);
-    mpz_sub(out->real, scratch[0], scratch[1]); mpz_set(out->imaginary, scratch[2]);
-}
-
-/* Return a common binary denominator for short dyadic components. Larger significands use guarded MPC. */
-static bool lerch_gaussian_input(lerch_gaussian_t *out, unsigned *denominator_bits, mpc_srcptr input)
-{
-    mpfr_srcptr parts[] = {mpc_realref(input), mpc_imagref(input)};
-    mpz_ptr values[] = {out->real, out->imaginary};
-    unsigned bits = 0;
-    for (unsigned k = 0; k < 2; ++k) {
-        if (mpfr_zero_p(parts[k])) continue;
-        mpfr_prec_t precision = mpfr_min_prec(parts[k]);
-        mpfr_exp_t least = mpfr_get_exp(parts[k]) - precision;
-        if (precision > 64 || least < -64 || mpfr_get_exp(parts[k]) > 64) return false;
-        if (least < 0 && (unsigned)-least > bits) bits = (unsigned)-least;
-    }
-    for (unsigned k = 0; k < 2; ++k) {
-        if (mpfr_zero_p(parts[k])) { mpz_set_ui(values[k], 0u); continue; }
-        mpfr_exp_t exponent = mpfr_get_z_2exp(values[k], parts[k]);
-        mp_bitcnt_t trailing = mpz_scan1(values[k], 0u);
-        mpz_tdiv_q_2exp(values[k], values[k], trailing);
-        exponent += (mpfr_exp_t)trailing;
-        mpz_mul_2exp(values[k], values[k], (mp_bitcnt_t)(exponent + bits));
-    }
-    *denominator_bits = bits;
-    return true;
-}
-
-/* Evaluate the rational function exactly for converted dyadics with at most 64 significant and denominator bits.
- * Coefficients use a common denominator D^m; Horner evaluation at Z/E gives E*R/[D^m*(E-Z)^(m+1)].
- * Gaussian-integer arithmetic remains bounded to short polynomials; only the two final divisions are rounded. */
-static bool lerch_integer_dyadic(mpc_ptr out, mpc_srcptr argument, mpc_srcptr offset, unsigned degree)
-{
-    lerch_gaussian_t z, a, factor, left, right, value, denominator, coefficients[65];
-    lerch_gaussian_init(&z); lerch_gaussian_init(&a);
-    unsigned z_bits = 0, a_bits = 0;
-    bool ok = lerch_gaussian_input(&z, &z_bits, argument) && lerch_gaussian_input(&a, &a_bits, offset);
-    if (!ok) { lerch_gaussian_clear(&a); lerch_gaussian_clear(&z); return false; }
-    lerch_gaussian_init(&factor); lerch_gaussian_init(&left); lerch_gaussian_init(&right);
-    lerch_gaussian_init(&value); lerch_gaussian_init(&denominator);
-    for (unsigned k = 0; k <= degree; ++k) lerch_gaussian_init(coefficients + k);
-    mpz_set_ui(coefficients[0].real, 1u);
-    mpz_t scratch[3], norm;
-    for (unsigned k = 0; k < 3; ++k) mpz_init(scratch[k]);
-    mpz_init(norm);
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    number_t *current = calloc(degree + 2, sizeof(*current));
+    number_t *next = calloc(degree + 2, sizeof(*next));
+    number_t result = {0};
+    if (!current || !next) goto done;
+    current[0] = num_clone(NUM_ONE);
     for (unsigned n = 0; n < degree; ++n) {
-        for (unsigned k = n + 2; k-- > 0;) {
-            if (k <= n) {
-                mpz_set_ui(factor.real, k); mpz_mul_2exp(factor.real, factor.real, a_bits);
-                mpz_add(factor.real, factor.real, a.real); mpz_set(factor.imaginary, a.imaginary);
-                lerch_gaussian_multiply(&left, coefficients + k, &factor, scratch);
-            } else { mpz_set_ui(left.real, 0u); mpz_set_ui(left.imaginary, 0u); }
+        for (unsigned k = 0; k <= n + 1; ++k) {
+            number_t left = NUM_ZERO, right = NUM_ZERO, first = {0}, second = {0};
+            if (k <= n) { first = num_add_long(a, k); left = num_mul(first, current[k]); }
             if (k) {
-                mpz_set_ui(factor.real, n + 2 - k); mpz_mul_2exp(factor.real, factor.real, a_bits);
-                mpz_sub(factor.real, factor.real, a.real); mpz_neg(factor.imaginary, a.imaginary);
-                lerch_gaussian_multiply(&right, coefficients + k - 1, &factor, scratch);
-                mpz_add(left.real, left.real, right.real);
-                mpz_add(left.imaginary, left.imaginary, right.imaginary);
+                second = num_sub(num_create_from_long((long)n + 2 - k), a);
+                right = num_mul(second, current[k - 1]);
             }
-            mpz_set(coefficients[k].real, left.real); mpz_set(coefficients[k].imaginary, left.imaginary);
+            next[k] = num_add(left, right);
+            num_destroy(&first); num_destroy(&second); num_destroy(&left); num_destroy(&right);
+            if (!num_is_valid(next[k])) goto done;
         }
+        for (unsigned k = 0; k <= n; ++k) num_destroy(current + k);
+        number_t *temporary = current; current = next; next = temporary;
     }
-    mpz_set(value.real, coefficients[degree].real); mpz_set(value.imaginary, coefficients[degree].imaginary);
-    for (unsigned k = degree; k > 0; --k) {
-        lerch_gaussian_multiply(&value, &value, &z, scratch);
-        mp_bitcnt_t shift = (mp_bitcnt_t)z_bits * (degree - k + 1u);
-        mpz_mul_2exp(left.real, coefficients[k - 1].real, shift);
-        mpz_mul_2exp(left.imaginary, coefficients[k - 1].imaginary, shift);
-        mpz_add(value.real, value.real, left.real); mpz_add(value.imaginary, value.imaginary, left.imaginary);
+    number_t value = num_clone(current[degree]);
+    for (unsigned k = degree; k; --k) {
+        number_t product = num_mul(value, z), sum = num_add(product, current[k - 1]);
+        num_destroy(&product); num_destroy(&value); value = sum;
+        if (!num_is_valid(value)) goto done;
     }
-    mpz_set_ui(factor.real, 1u); mpz_mul_2exp(factor.real, factor.real, z_bits);
-    mpz_sub(factor.real, factor.real, z.real); mpz_neg(factor.imaginary, z.imaginary);
-    mpz_set_ui(denominator.real, 1u);
-    for (unsigned k = 0; k <= degree; ++k)
-        lerch_gaussian_multiply(&denominator, &denominator, &factor, scratch);
-    mpz_mul(norm, denominator.real, denominator.real);
-    mpz_addmul(norm, denominator.imaginary, denominator.imaginary);
-    mpz_mul_2exp(norm, norm, (mp_bitcnt_t)a_bits * degree);
-    mpz_mul(left.real, value.real, denominator.real); mpz_addmul(left.real, value.imaginary, denominator.imaginary);
-    mpz_mul(left.imaginary, value.imaginary, denominator.real);
-    mpz_submul(left.imaginary, value.real, denominator.imaginary);
-    mpq_t quotient;
-    mpq_init(quotient);
-    mpq_set_den(quotient, norm);
-    mpz_mul_2exp(scratch[0], left.real, z_bits); mpq_set_num(quotient, scratch[0]); mpq_canonicalize(quotient);
-    mpfr_set_q(mpc_realref(out), quotient, MPFR_RNDN);
-    mpq_set_den(quotient, norm);
-    mpz_mul_2exp(scratch[0], left.imaginary, z_bits); mpq_set_num(quotient, scratch[0]); mpq_canonicalize(quotient);
-    mpfr_set_q(mpc_imagref(out), quotient, MPFR_RNDN);
-    mpq_clear(quotient);
-    mpz_clear(norm);
-    for (unsigned k = 0; k < 3; ++k) mpz_clear(scratch[k]);
-    for (unsigned k = 0; k <= degree; ++k) lerch_gaussian_clear(coefficients + k);
-    lerch_gaussian_clear(&denominator); lerch_gaussian_clear(&value); lerch_gaussian_clear(&right);
-    lerch_gaussian_clear(&left); lerch_gaussian_clear(&factor); lerch_gaussian_clear(&a); lerch_gaussian_clear(&z);
-    return true;
-}
-
-/* Replace an infinite defining sum by a bounded rational polynomial when its arithmetic error is small enough. */
-bool number_lerch_integer(mpc_ptr out, const number_t argument, const number_t offset,
-                          unsigned degree, mpfr_prec_t target)
-{
-    if (degree > 64 || target < MPFR_PREC_MIN || target > 65536 - 16 * (mpfr_prec_t)degree - 192 ||
-        !num_is_finite(argument) || !num_is_finite(offset)) return false;
-    mpfr_prec_t work = target + 16 * (mpfr_prec_t)degree + 192;
-    mpc_t z, a, factor, left, right, value, denominator, coefficients[65];
-    mpc_init2(z, work); mpc_init2(a, work); mpc_init2(factor, work); mpc_init2(left, work);
-    mpc_init2(right, work); mpc_init2(value, work); mpc_init2(denominator, work);
-    bool coefficients_ready = false;
-    mpfr_t radius, bound, scale, scratch[4];
-    mpfr_inits2(64, radius, bound, scale, (mpfr_ptr)0);
-    for (unsigned k = 0; k < 4; ++k) mpfr_init2(scratch[k], work);
-    number_t *z_box = number_coerce(&argument, NUMBER_COMPLEX), *a_box = number_coerce(&offset, NUMBER_COMPLEX);
-    bool ok = z_box && a_box &&
-        !number_complex_get_mpc(z, number_impl_const(z_box)->value.cx, work) &&
-        !number_complex_get_mpc(a, number_impl_const(a_box)->value.cx, work);
-    number_box_free(a_box); number_box_free(z_box);
-    mpc_abs(radius, z, MPFR_RNDU); mpc_abs(bound, a, MPFR_RNDU);
-    ok = ok && mpfr_number_p(radius) && mpfr_cmp_d(radius, 0.9375) <= 0 &&
-        mpfr_number_p(bound) && mpfr_cmp_ui(bound, 16u) <= 0;
-    if (!ok) goto done;
-    if (lerch_integer_dyadic(value, z, a, degree)) goto check;
-    for (unsigned k = 0; k <= degree; ++k) {
-        mpc_init2(coefficients[k], work); mpc_set_ui(coefficients[k], k ? 0u : 1u, MPC_RNDNN);
-    }
-    coefficients_ready = true;
-
-    /* p_(n+1,k) = (a+k)*p_(n,k) + (n+2-a-k)*p_(n,k-1), starting with P_0=1.
-     * Descending indices retain both old coefficients until they have been consumed. */
-    for (unsigned n = 0; n < degree; ++n) {
-        for (unsigned k = n + 2; k-- > 0;) {
-            if (k <= n) {
-                mpc_add_ui(factor, a, k, MPC_RNDNN);
-                number_mpc_mul_guarded(left, coefficients[k], factor, scratch);
-            } else mpc_set_ui(left, 0u, MPC_RNDNN);
-            if (k) {
-                mpc_ui_sub(factor, n + 2 - k, a, MPC_RNDNN);
-                number_mpc_mul_guarded(right, coefficients[k - 1], factor, scratch);
-                mpc_add(left, left, right, MPC_RNDNN);
-            }
-            mpc_set(coefficients[k], left, MPC_RNDNN);
-        }
-    }
-    mpc_set(value, coefficients[degree], MPC_RNDNN);
-    for (unsigned k = degree; k > 0; --k) {
-        number_mpc_mul_guarded(value, value, z, scratch);
-        mpc_add(value, value, coefficients[k - 1], MPC_RNDNN);
-    }
-    mpc_ui_sub(denominator, 1u, z, MPC_RNDNN);
-    mpc_pow_ui(denominator, denominator, degree + 1u, MPC_RNDNN);
-    mpc_div(value, value, denominator, MPC_RNDNN);
-check:
-    /* ||a||_1<23 makes recurrence factors <128 and coefficients <2^(8m). With ||z||_1<2,
-     * Horner's absolute condition bound is <2^(9m+8), and |1-z|^(-m-1)<=2^(4m+4).
-     * Conversion, denominator sensitivity and at most O(m^2) rounded operations fit the remaining
-     * 3m+52 bits for m<=64. The absolute error is therefore below 2^(16m+64-work).
-     * A relative check rejects severe cancellation; no cache agreement is used as evidence of accuracy. */
-    mpfr_set_ui_2exp(bound, 1u, 16 * (mpfr_exp_t)degree + 64 - work, MPFR_RNDU);
-    number_mpc_abs_lower(scale, value); mpfr_mul_2si(scale, scale, -target - 8, MPFR_RNDD);
-    ok = mpfr_number_p(mpc_realref(value)) && mpfr_number_p(mpc_imagref(value)) &&
-        mpfr_number_p(scale) && mpfr_lessequal_p(bound, scale);
-    if (ok) mpc_set(out, value, MPC_RNDNN);
+    number_t denominator = num_pow_int(num_sub(NUM_ONE, z), (int)degree + 1);
+    result = num_div(value, denominator);
 done:
-    for (unsigned k = 0; k < 4; ++k) mpfr_clear(scratch[k]);
-    mpfr_clears(radius, bound, scale, (mpfr_ptr)0);
-    if (coefficients_ready) for (unsigned k = 0; k <= degree; ++k) mpc_clear(coefficients[k]);
-    mpc_clear(denominator); mpc_clear(value); mpc_clear(right); mpc_clear(left);
-    mpc_clear(factor); mpc_clear(a); mpc_clear(z);
+    free(current); free(next);
+    return number_scope_result(&scope, result);
+}
+
+/* Inspect at most257 denominator words to identify exact dyadics through16384 fractional bits. */
+static int dyadic_operand(number_t source, number_t *numerator, unsigned *bits)
+{
+    number_t parts[2] = {num_real_part(source), num_imag_part(source)}, n[2] = {0}, d[2] = {0};
+    unsigned shifts[2] = {0};
+    bool cartesian = num_backend_of(&source)->kind == NUMBER_COMPLEX;
+    for (unsigned c = 0; c < (cartesian ? 2u : 1u); ++c) {
+        if (!number_real_fraction_parts(parts[c], n + c, d + c)) return -1;
+        number_integer_view_t view;
+        if (!num_integer_borrow(d + c, &view)) return -1;
+        if (!view.count || view.count > 257) return 0;
+        uint64_t high = view.words[view.count - 1];
+        if (!high || (high & (high - 1))) return 0;
+        for (size_t k = 0; k + 1 < view.count; ++k) if (view.words[k]) return 0;
+        shifts[c] = (unsigned)((view.count - 1) * 64) + (unsigned)__builtin_ctzll(high);
+        if (shifts[c] > 16384) return 0;
+    }
+    *bits = shifts[0] > shifts[1] ? shifts[0] : shifts[1];
+    number_t coordinates[2] = {0};
+    for (unsigned c = 0; c < (cartesian ? 2u : 1u); ++c) {
+        coordinates[c] = number_shl_floor(n[c], *bits - shifts[c]);
+        if (!num_is_valid(coordinates[c])) return -1;
+    }
+    *numerator = cartesian ? num_create_from_parts(coordinates[0], coordinates[1]) : coordinates[0];
+    return num_is_valid(*numerator) ? 1 : -1;
+}
+
+static number_t gaussian_shift(number_t value, unsigned bits, bool cartesian)
+{
+    return cartesian ? num_mul(value, number_shl_floor(NUM_ONE, bits)) : number_shl_floor(value, bits);
+}
+
+typedef struct { __int128 real, imaginary; } gaussian128_t;
+
+/* Bounded captures decline without changing the exact operand or discarding any digits. */
+static bool integer128(number_t value, __int128 *result)
+{
+    number_integer_view_t view;
+    if (!num_integer_borrow(&value, &view) || view.count > 2) return false;
+    unsigned __int128 magnitude = view.count ? view.words[0] : 0;
+    if (view.count == 2) magnitude |= (unsigned __int128)view.words[1] << 64;
+    if (magnitude >> 127) return false;
+    *result = view.negative ? -(__int128)magnitude : (__int128)magnitude;
+    return true;
+}
+
+static bool gaussian128(number_t value, gaussian128_t *result)
+{
+    return integer128(num_real_part(value), &result->real) &&
+           integer128(num_imag_part(value), &result->imaginary);
+}
+
+static bool gaussian128_product(gaussian128_t a, gaussian128_t b, gaussian128_t *result)
+{
+    return num_gaussian128_product(a.real, a.imaginary, b.real, b.imaginary,
+                                    &result->real, &result->imaginary);
+}
+
+static bool gaussian128_add(gaussian128_t a, gaussian128_t b, gaussian128_t *result)
+{
+    __int128 real, imaginary;
+    if (__builtin_add_overflow(a.real, b.real, &real) ||
+        __builtin_add_overflow(a.imaginary, b.imaginary, &imaginary)) return false;
+    *result = (gaussian128_t){real, imaginary};
+    return true;
+}
+
+static bool gaussian128_shift(gaussian128_t value, unsigned bits, gaussian128_t *result)
+{
+    if (bits >= 127) return false;
+    __int128 scale = (__int128)1 << bits, real, imaginary;
+    if (__builtin_mul_overflow(value.real, scale, &real) ||
+        __builtin_mul_overflow(value.imaginary, scale, &imaginary)) return false;
+    *result = (gaussian128_t){real, imaginary};
+    return true;
+}
+
+static number_t publish_integer128(__int128 value)
+{
+    unsigned __int128 magnitude = value < 0 ? -(unsigned __int128)value : (unsigned __int128)value;
+    uint64_t words[2] = {(uint64_t)magnitude, (uint64_t)(magnitude >> 64)};
+    return num_integer_from_words(words, words[1] ? 2 : words[0] ? 1 : 0, value < 0);
+}
+
+static number_t publish_gaussian128(gaussian128_t value)
+{
+    number_t real = publish_integer128(value.real), imaginary = publish_integer128(value.imaginary);
+    return num_is_valid(real) && num_is_valid(imaginary) ?
+        num_create_from_parts(real, imaginary) : (number_t){0};
+}
+
+/* Small Gaussian temporaries avoid coefficient owners. Every overflow retries the complete
+ * arbitrary-width recurrence; only the final exact quotient acquires persistent coordinates. */
+static int bounded_polynomial(number_t z_integer, number_t a_integer, unsigned z_bits,
+                              unsigned a_bits, unsigned degree, number_t *result)
+{
+    if (degree > 64 || z_bits >= 127 || a_bits >= 127 ||
+        z_bits * degree >= 127 || a_bits * degree >= 127) return 0;
+    /* Select wider scratch before a likely overflow; this estimate supplies no numerical digits. */
+    unsigned factor_bits = 32u - (unsigned)__builtin_clz(degree + 2u);
+    if (degree * (a_bits + z_bits + factor_bits + 2u) > 120) return 0;
+    gaussian128_t z, a, coefficients[65] = {{1, 0}};
+    if (!gaussian128(z_integer, &z) || !gaussian128(a_integer, &a)) return 0;
+    __int128 denominator_a = (__int128)1 << a_bits;
+    for (unsigned n = 0; n < degree; ++n) {
+        for (unsigned remaining = n + 2; remaining; --remaining) {
+            unsigned k = remaining - 1;
+            gaussian128_t left = {0}, right = {0}, factor;
+            __int128 offset;
+            if (k <= n) {
+                if (__builtin_mul_overflow(denominator_a, (__int128)k, &offset) ||
+                    __builtin_add_overflow(a.real, offset, &factor.real)) return 0;
+                factor.imaginary = a.imaginary;
+                if (!gaussian128_product(factor, coefficients[k], &left)) return 0;
+            }
+            if (k) {
+                if (__builtin_mul_overflow(denominator_a, (__int128)(n + 2 - k), &offset) ||
+                    __builtin_sub_overflow(offset, a.real, &factor.real) ||
+                    __builtin_sub_overflow((__int128)0, a.imaginary, &factor.imaginary) ||
+                    !gaussian128_product(factor, coefficients[k - 1], &right)) return 0;
+            }
+            if (!gaussian128_add(left, right, coefficients + k)) return 0;
+        }
+    }
+    gaussian128_t value = coefficients[degree], product, shifted;
+    for (unsigned k = degree; k; --k) {
+        if (!gaussian128_product(value, z, &product) ||
+            !gaussian128_shift(coefficients[k - 1], z_bits * (degree - k + 1), &shifted) ||
+            !gaussian128_add(product, shifted, &value)) return 0;
+    }
+    gaussian128_t base, power = {1, 0};
+    if (__builtin_sub_overflow((__int128)1 << z_bits, z.real, &base.real) ||
+        __builtin_sub_overflow((__int128)0, z.imaginary, &base.imaginary)) return 0;
+    for (unsigned exponent = degree + 1; exponent; exponent >>= 1) {
+        if ((exponent & 1) && !gaussian128_product(power, base, &power)) return 0;
+        if (exponent > 1 && !gaussian128_product(base, base, &base)) return 0;
+    }
+    if (!gaussian128_shift(value, z_bits, &value) ||
+        !gaussian128_shift(power, a_bits * degree, &power)) return 0;
+    number_t numerator = publish_gaussian128(value), denominator = publish_gaussian128(power);
+    *result = num_is_valid(numerator) && num_is_valid(denominator) ?
+        num_div(numerator, denominator) : (number_t){0};
+    return num_is_valid(*result) ? 1 : -1;
+}
+
+enum { POLYNOMIAL_WORDS = 32 };
+typedef struct {
+    uint64_t words[POLYNOMIAL_WORDS];
+    size_t count;
+    bool negative;
+} integer_work_t;
+typedef struct { integer_work_t parts[2]; } gaussian_work_t;
+
+static void integer_assign(integer_work_t *result, const integer_work_t *value)
+{
+    memcpy(result->words, value->words, value->count * sizeof(*value->words));
+    result->count = value->count; result->negative = value->negative;
+}
+
+static bool integer_capture(number_t source, integer_work_t *result)
+{
+    number_integer_view_t view;
+    if (!num_integer_borrow(&source, &view) || view.count > POLYNOMIAL_WORDS) return false;
+    if (view.count) memcpy(result->words, view.words, view.count * sizeof(*view.words));
+    result->count = view.count; result->negative = view.negative;
+    return true;
+}
+
+static bool integer_sum(const integer_work_t *left, const integer_work_t *right, bool subtract,
+                        integer_work_t *result)
+{
+    if (left->count >= POLYNOMIAL_WORDS || right->count >= POLYNOMIAL_WORDS) return false;
+    number_integer_view_t a = {.words = left->words, .count = left->count, .negative = left->negative};
+    number_integer_view_t b = {.words = right->words, .count = right->count, .negative = right->negative};
+    result->count = num_integer_sum_words(result->words, &a, &b, subtract, &result->negative);
+    return result->count != SIZE_MAX;
+}
+
+/* Product and sum destinations are disjoint from both source spans at every recurrence call. */
+static bool integer_product(const integer_work_t *left, const integer_work_t *right, integer_work_t *result)
+{
+    if (left->count + right->count > POLYNOMIAL_WORDS) return false;
+    result->count = num_integer_product_span(result->words, left->words, left->count, right->words, right->count);
+    if (result->count == SIZE_MAX) return false;
+    result->negative = result->count && (left->negative != right->negative);
+    return true;
+}
+
+static bool integer_shift(const integer_work_t *source, unsigned bits, integer_work_t *result)
+{
+    if (source->count && source->count + bits / 64 + (bits % 64 != 0) > POLYNOMIAL_WORDS) return false;
+    integer_work_t value;
+    value.count = num_integer_shift_left_span(value.words, source->words, source->count, bits);
+    value.negative = source->negative;
+    integer_assign(result, &value);
+    return true;
+}
+
+static bool work_capture(number_t source, gaussian_work_t *result)
+{
+    return integer_capture(num_real_part(source), result->parts) &&
+           integer_capture(num_imag_part(source), result->parts + 1);
+}
+
+static bool work_product(const gaussian_work_t *a, const gaussian_work_t *b, gaussian_work_t *result)
+{
+    integer_work_t ac, bd, ad, bc;
+    return integer_product(a->parts, b->parts, &ac) &&
+           integer_product(a->parts + 1, b->parts + 1, &bd) &&
+           integer_product(a->parts, b->parts + 1, &ad) &&
+           integer_product(a->parts + 1, b->parts, &bc) &&
+           integer_sum(&ac, &bd, true, result->parts) && integer_sum(&ad, &bc, false, result->parts + 1);
+}
+
+static bool work_sum(const gaussian_work_t *a, const gaussian_work_t *b, gaussian_work_t *result)
+{
+    return integer_sum(a->parts, b->parts, false, result->parts) &&
+           integer_sum(a->parts + 1, b->parts + 1, false, result->parts + 1);
+}
+
+static bool work_shift(const gaussian_work_t *source, unsigned bits, gaussian_work_t *result)
+{
+    return integer_shift(source->parts, bits, result->parts) &&
+           integer_shift(source->parts + 1, bits, result->parts + 1);
+}
+
+static number_t publish_work(const gaussian_work_t *value)
+{
+    number_t coordinates[2];
+    for (unsigned c = 0; c < 2; ++c) {
+        const integer_work_t *part = value->parts + c;
+        coordinates[c] = num_integer_from_words(part->words, part->count, part->negative);
+    }
+    return num_is_valid(coordinates[0]) && num_is_valid(coordinates[1]) ?
+        num_create_from_parts(coordinates[0], coordinates[1]) : (number_t){0};
+}
+
+/* A bounded stack workspace extends the small primitive lane with the selected integer kernels.
+ * Capacity rejection leaves the complete arbitrary-width recurrence as the fallback. */
+static int word_polynomial(number_t z_integer, number_t a_integer, unsigned z_bits,
+                           unsigned a_bits, unsigned degree, number_t *result)
+{
+    gaussian_work_t z, a, coefficients[65];
+    if (degree > 64 || !work_capture(z_integer, &z) || !work_capture(a_integer, &a)) return 0;
+    coefficients[0].parts[0] = (integer_work_t){.words = {1}, .count = 1};
+    coefficients[0].parts[1].count = 0; coefficients[0].parts[1].negative = false;
+    for (unsigned n = 0; n < degree; ++n) {
+        for (unsigned remaining = n + 2; remaining; --remaining) {
+            unsigned k = remaining - 1;
+            gaussian_work_t left, right, factor;
+            left.parts[0].count = left.parts[1].count = right.parts[0].count = right.parts[1].count = 0;
+            left.parts[0].negative = left.parts[1].negative = false;
+            right.parts[0].negative = right.parts[1].negative = false;
+            integer_work_t offset;
+            offset.words[0] = k; offset.count = k != 0; offset.negative = false;
+            if (k <= n) {
+                if (!integer_shift(&offset, a_bits, &offset) ||
+                    !integer_sum(a.parts, &offset, false, factor.parts)) return 0;
+                integer_assign(factor.parts + 1, a.parts + 1);
+                if (!work_product(&factor, coefficients + k, &left)) return 0;
+            }
+            if (k) {
+                offset.words[0] = n + 2 - k; offset.count = 1; offset.negative = false;
+                if (!integer_shift(&offset, a_bits, &offset) ||
+                    !integer_sum(&offset, a.parts, true, factor.parts)) return 0;
+                integer_assign(factor.parts + 1, a.parts + 1);
+                factor.parts[1].negative = factor.parts[1].count && !factor.parts[1].negative;
+                if (!work_product(&factor, coefficients + k - 1, &right)) return 0;
+            }
+            if (!work_sum(&left, &right, coefficients + k)) return 0;
+        }
+    }
+    gaussian_work_t value, product, shifted, base, power;
+    for (unsigned c = 0; c < 2; ++c) integer_assign(value.parts + c, coefficients[degree].parts + c);
+    for (unsigned k = degree; k; --k) {
+        if (!work_product(&value, &z, &product) ||
+            !work_shift(coefficients + k - 1, z_bits * (degree - k + 1), &shifted) ||
+            !work_sum(&product, &shifted, &value)) return 0;
+    }
+    integer_work_t one = {.words = {1}, .count = 1}, denominator;
+    if (!integer_shift(&one, z_bits, &denominator) || !integer_sum(&denominator, z.parts, true, base.parts))
+        return 0;
+    integer_assign(base.parts + 1, z.parts + 1);
+    base.parts[1].negative = base.parts[1].count && !base.parts[1].negative;
+    integer_assign(power.parts, &one);
+    power.parts[1].count = 0; power.parts[1].negative = false;
+    for (unsigned exponent = degree + 1; exponent; exponent >>= 1) {
+        if ((exponent & 1) && !work_product(&power, &base, &power)) return 0;
+        if (exponent > 1 && !work_product(&base, &base, &base)) return 0;
+    }
+    if (!work_shift(&value, z_bits, &value) || !work_shift(&power, a_bits * degree, &power)) return 0;
+    number_t numerator = publish_work(&value), divisor = publish_work(&power);
+    *result = num_is_valid(numerator) && num_is_valid(divisor) ?
+        num_div(numerator, divisor) : (number_t){0};
+    return num_is_valid(*result) ? 1 : -1;
+}
+
+/* Q_(n,k)=2^(n*a_bits)*P_(n,k) has integer Gaussian coefficients. Keeping their
+ * common binary denominator separate removes all coefficient-loop rational reductions. */
+static number_t dyadic_polynomial(number_t z, number_t a, unsigned degree, bool *handled)
+{
+    number_t z_integer = {0}, a_integer = {0};
+    unsigned z_bits = 0, a_bits = 0;
+    int first = dyadic_operand(z, &z_integer, &z_bits);
+    int second = first > 0 ? dyadic_operand(a, &a_integer, &a_bits) : 0;
+    *handled = first < 0 || second < 0 || (first > 0 && second > 0);
+    if (first <= 0 || second <= 0) return (number_t){0};
+    bool cartesian = num_backend_of(&z_integer)->kind == NUMBER_COMPLEX ||
+                     num_backend_of(&a_integer)->kind == NUMBER_COMPLEX;
+    if (cartesian) {
+        number_t bounded = {0};
+        int status = bounded_polynomial(z_integer, a_integer, z_bits, a_bits, degree, &bounded);
+        if (status) return bounded;
+        status = word_polynomial(z_integer, a_integer, z_bits, a_bits, degree, &bounded);
+        if (status) return bounded;
+    }
+    number_t *coefficients = calloc(degree + 2, sizeof(*coefficients));
+    if (!coefficients) return (number_t){0};
+    coefficients[0] = NUM_ONE;
+    number_t denominator_a = number_shl_floor(NUM_ONE, a_bits), result = {0};
+    for (unsigned n = 0; n < degree; ++n) {
+        for (unsigned remaining = n + 2; remaining; --remaining) {
+            unsigned k = remaining - 1;
+            number_t left = NUM_ZERO, right = NUM_ZERO, first_factor = {0}, second_factor = {0};
+            if (k <= n) {
+                first_factor = num_add(a_integer, num_mul_long(denominator_a, k));
+                left = num_mul(first_factor, coefficients[k]);
+            }
+            if (k) {
+                second_factor = num_sub(num_mul_long(denominator_a, (long)n + 2 - k), a_integer);
+                right = num_mul(second_factor, coefficients[k - 1]);
+            }
+            number_t next = num_add(left, right);
+            num_destroy(coefficients + k); coefficients[k] = next;
+            num_destroy(&first_factor); num_destroy(&second_factor); num_destroy(&left); num_destroy(&right);
+            if (!num_is_valid(next)) goto done;
+        }
+    }
+    number_t value = num_clone(coefficients[degree]);
+    for (unsigned k = degree; k; --k) {
+        number_t product = num_mul(value, z_integer);
+        number_t shifted = gaussian_shift(coefficients[k - 1], z_bits * (degree - k + 1), cartesian);
+        number_t next = num_add(product, shifted);
+        num_destroy(&product); num_destroy(&shifted); num_destroy(&value); value = next;
+        if (!num_is_valid(value)) goto done;
+    }
+    number_t base = num_sub(number_shl_floor(NUM_ONE, z_bits), z_integer);
+    number_t power = num_pow_int(base, (int)degree + 1);
+    number_t denominator = gaussian_shift(power, a_bits * degree, cartesian);
+    result = num_div(gaussian_shift(value, z_bits, cartesian), denominator);
+done:
+    free(coefficients);
+    return result;
+}
+
+/* Composing families share the same exact generating polynomial before any final numerical capture. */
+number_t num_lerch_generating_polynomial(number_t z, number_t a, unsigned degree)
+{
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    bool handled = false;
+    number_t result = dyadic_polynomial(z, a, degree, &handled);
+    if (!handled) result = rational_polynomial(z, a, degree);
+    return number_scope_result(&scope, result);
+}
+
+/* Preserve every ordinary stored bit. Named coordinates regenerate at the composing budget,
+ * then deliberately lose their identity so fraction extraction reads that finite snapshot. */
+static number_t exact_coordinate(number_t source, size_t working)
+{
+    if (num_is_exact(source)) return num_clone(source);
+    numr_t original = num_real_borrow(source);
+    if (numr_is_named(&original)) {
+        numf_t *capture = numr_float_copy(&original, working + 64);
+        numf_view_t view;
+        numf_t *snapshot = capture && numf_borrow(capture, &view) ?
+            numf_from_words(view.words, view.count, view.scale, view.negative, working + 64) : NULL;
+        numf_free(capture);
+        source = num_float_publish(snapshot);
+        if (!num_is_valid(source)) return (number_t){0};
+    }
+    number_t numerator = {0}, denominator = {0};
+    if (!number_real_fraction_parts(source, &numerator, &denominator)) return (number_t){0};
+    return num_div(numerator, denominator);
+}
+
+static number_t exact_operand(number_t source, size_t working, bool cartesian)
+{
+    number_t real = exact_coordinate(num_real_part(source), working);
+    if (!num_is_valid(real) || !cartesian) return real;
+    number_t imaginary = exact_coordinate(num_imag_part(source), working);
+    return num_is_valid(imaginary) ? num_create_from_parts(real, imaginary) : (number_t){0};
+}
+
+static number_t polynomial_work(const void *context, size_t precision)
+{
+    const request_t *request = context;
+    if (precision > 15936) { errno = ERANGE; return (number_t){0}; }
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    number_t z = exact_operand(request->inputs[0], precision, request->cartesian);
+    number_t a = exact_operand(request->inputs[2], precision, request->cartesian);
+    number_t exact = num_is_valid(z) && num_is_valid(a) ?
+        num_lerch_generating_polynomial(z, a, (unsigned)-request->index) : (number_t){0};
+    number_t coordinates[2] = {0}, result = {0};
+    for (unsigned c = 0; num_is_valid(exact) && c < (request->cartesian ? 2u : 1u); ++c) {
+        number_t component = c ? num_imag_part(exact) : num_real_part(exact);
+        numr_t original = num_real_borrow(component);
+        coordinates[c] = num_float_publish(numr_float_copy(&original, precision));
+        if (!num_is_valid(coordinates[c])) break;
+    }
+    if (num_is_valid(coordinates[0])) {
+        if (!request->cartesian) result = coordinates[0];
+        else if (num_is_valid(coordinates[1])) result = num_create_from_parts(coordinates[0], coordinates[1]);
+    }
+    return number_scope_result(&scope, result);
+}
+
+/* A nearby negative integer shift needs its original distance before finite capture. */
+static bool guard(request_t *request)
+{
+    request->guard = 128;
+    if (numr_sign(request->parts[2][0]) > 0) return true;
+    numf_t *trial = numr_float_copy(request->parts[2][0], 64);
+    if (!trial) return false;
+    double value = numf_to_double(trial);
+    numf_free(trial);
+    if (!(value <= 0 && value >= -128)) return true;
+    long nearest = (long)round(value);
+    number_t anchor = num_create_from_long(nearest);
+    numr_t centre = num_real_borrow(anchor);
+    numr_t difference = numr_binary(request->parts[2][0], &centre, NUMR_SUBTRACT, 64);
+    num_destroy(&anchor);
+    numf_t *real = numr_kind(&difference) ? numr_float_copy(&difference, 64) : NULL;
+    numf_t *imaginary = real ? numr_float_copy(request->parts[2][1], 64) : NULL;
+    numr_destroy(&difference);
+    bool ok = real && imaginary;
+    bool exact_real_anchor = ok && numf_top(real) == INT64_MIN;
+    __int128 distance = ok ? numf_top(real) : 0;
+    if (ok && numf_top(imaginary) > distance) distance = numf_top(imaginary);
+    numf_free(real); numf_free(imaginary);
+    /* A separately stored imaginary displacement does not erase an exactly integral real
+     * coordinate. Extra cancellation guards are needed only for a non-zero real displacement. */
+    if (exact_real_anchor) return true;
+    if (ok && distance != INT64_MIN && distance < -32) {
+        if (128 - distance > 8192) { errno = ERANGE; return false; }
+        request->guard = (size_t)(128 - distance);
+    }
     return ok;
 }
 
-/* Sum real defining terms, accepting a result only after bounding truncation and accumulated roundoff. */
-bool number_lerch_real(mpfr_ptr out, mpc_srcptr argument, mpc_srcptr order, mpc_srcptr offset, mpfr_prec_t target)
+static void *evaluate(void *context)
 {
-    if (mpfr_sgn(mpc_realref(offset)) <= 0) return false;
-    mpfr_prec_t work = target + 128;
-    enum { LERCH_REAL_BLOCK = 16 };
-    unsigned width = target >= 512 ? LERCH_REAL_BLOCK : 1u;
-    mpfr_t coefficients[LERCH_REAL_BLOCK], sum, power, step, term, base;
-    for (unsigned j = 0; j < width; ++j) mpfr_init2(coefficients[j], work);
-    mpfr_inits2(work, sum, power, step, term, base, (mpfr_ptr)0);
-    mpfr_set_zero(sum, 1); mpfr_set_ui(power, 1u, MPFR_RNDN);
-    mpfr_pow_ui(step, mpc_realref(argument), width, MPFR_RNDN);
-    mpc_t cached;
-    mpc_init2(cached, work);
-    mpfr_t radius, magnitude, absolute_sum, error, temporary, last, ratio, tail, tolerance;
-    mpfr_inits2(64, radius, magnitude, absolute_sum, error, temporary, last, ratio, tail, tolerance, (mpfr_ptr)0);
-    mpfr_abs(radius, mpc_realref(argument), MPFR_RNDU);
-    mpfr_set_zero(absolute_sum, 1); mpfr_set_zero(error, 1);
-    bool integral = mpfr_integer_p(mpc_realref(order)) && mpfr_fits_slong_p(mpc_realref(order), MPFR_RNDN);
-    long exponent = integral ? mpfr_get_si(mpc_realref(order), MPFR_RNDN) : 0;
-    bool complete = false;
-    for (unsigned long k = 0; mpfr_cmp_ui(radius, 1u) < 0 && k < 200000; k += width) {
-        mpfr_abs(magnitude, power, MPFR_RNDU);
-        for (unsigned j = 0; j < width; ++j) {
-            mpfr_exp_t size = mpfr_zero_p(magnitude) ? 0 : mpfr_get_exp(magnitude);
-            mpfr_prec_t precision = size < 0 ? (size < 128 - work ? 128 : work + size) : work;
-            if (mpfr_sgn(mpc_realref(order)) < 0) {
-                /* base < 2^E implies base^(-s) <= 2^(-s*E) for negative real s. Account for that
-                 * growth before shortening coefficients; powers of z alone can underestimate the work. */
-                mpfr_add_ui(base, mpc_realref(offset), k + j, MPFR_RNDN);
-                if (!mpfr_number_p(base)) goto done;
-                mpfr_set_si(temporary, mpfr_get_exp(base), MPFR_RNDN);
-                mpfr_mul(temporary, temporary, mpc_realref(order), MPFR_RNDD);
-                mpfr_neg(temporary, temporary, MPFR_RNDU); mpfr_add_si(temporary, temporary, size, MPFR_RNDU);
-                precision = mpfr_sgn(temporary) >= 0 ? work :
-                    (mpfr_cmp_si(temporary, 128 - work) < 0 ? 128 : work + mpfr_get_si(temporary, MPFR_RNDU));
+    const request_t *request = context;
+    numf_t *previous[2] = {0};
+    void *answer = NULL;
+    for (size_t extra = request->guard; request->precision + extra + 32 <= 15936;
+         extra += extra < request->guard + 64 ? 32 : extra / 2) {
+        size_t working = request->precision + extra;
+        numf_t *captured[3][2] = {{0}}, *value[2] = {0}, *rounded[2] = {0};
+        const numf_t *sources[3][2] = {{0}};
+        bool ok = true;
+        for (unsigned k = 0; ok && k < 3; ++k) {
+            for (unsigned c = 0; ok && c < 2; ++c) {
+                sources[k][c] = numr_float_operand(request->parts[k][c], working + 32, captured[k] + c);
+                ok = sources[k][c] != NULL;
             }
-            if (mpfr_get_prec(coefficients[j]) != precision) mpfr_set_prec(coefficients[j], precision);
-            if (integral) {
-                mpfr_add_ui(base, mpc_realref(offset), k + j, MPFR_RNDN);
-                if (exponent < 0)
-                    mpfr_pow_ui(coefficients[j], base, 0ul - (unsigned long)exponent, MPFR_RNDN);
-                else {
-                    mpfr_pow_si(base, base, exponent, MPFR_RNDN);
-                    mpfr_ui_div(coefficients[j], 1u, base, MPFR_RNDN);
-                }
-            } else {
-                if (mpc_get_prec(cached) != precision) mpc_set_prec(cached, precision);
-                number_dirichlet_power(cached, offset, order, k + j);
-                mpfr_set(coefficients[j], mpc_realref(cached), MPFR_RNDN);
-            }
-            mpfr_abs(last, coefficients[j], MPFR_RNDU);
-            mpfr_mul(last, last, magnitude, MPFR_RNDU);
-            mpfr_add(absolute_sum, absolute_sum, last, MPFR_RNDU);
-            mpfr_mul_2si(temporary, last, -precision + 10, MPFR_RNDU);
-            mpfr_add(error, error, temporary, MPFR_RNDU);
-            if (j + 1 < width) mpfr_mul(magnitude, magnitude, radius, MPFR_RNDU);
         }
-        mpfr_set(term, coefficients[width - 1], MPFR_RNDN);
-        for (unsigned j = width - 1; j > 0; --j) {
-            mpfr_mul(term, term, mpc_realref(argument), MPFR_RNDN);
-            mpfr_add(term, term, coefficients[j - 1], MPFR_RNDN);
+        __int128 error = 0;
+        if (ok) ok = numc_lerch_work_parts(sources, request->real, working, value, &error);
+        int status = ok ? 1 : -1;
+        for (unsigned c = 0; status > 0 && c < (request->real ? 1u : 2u); ++c)
+            status = numf_round_absolute(value[c], error + 4, request->precision, rounded + c);
+        if (status > 0 && request->real && request->cartesian) {
+            rounded[1] = numf_small(0, request->precision);
+            if (!rounded[1]) status = -1;
         }
-        mpfr_mul(term, term, power, MPFR_RNDN); mpfr_add(sum, sum, term, MPFR_RNDN);
-        if (!mpfr_number_p(sum)) break;
-        mpfr_set(ratio, radius, MPFR_RNDU);
-        if (mpfr_sgn(mpc_realref(order)) < 0) {
-            mpfr_add_ui(temporary, mpc_realref(offset), k + width - 1, MPFR_RNDD);
-            mpfr_ui_div(temporary, 1u, temporary, MPFR_RNDU);
-            mpfr_add_ui(temporary, temporary, 1u, MPFR_RNDU);
-            mpfr_neg(tail, mpc_realref(order), MPFR_RNDU);
-            mpfr_pow(temporary, temporary, tail, MPFR_RNDU);
-            mpfr_mul(ratio, ratio, temporary, MPFR_RNDU);
+        bool agreement = status > 0 && numf_same_rounding(previous[0], rounded[0]) &&
+                         (!request->cartesian || numf_same_rounding(previous[1], rounded[1]));
+        for (unsigned k = 0; k < 3; ++k) numf_clear(captured[k], 2);
+        numf_clear(value, 2); numf_clear(previous, 2);
+        if (agreement) {
+            if (request->cartesian) answer = numc_capture_floats(rounded[0], rounded[1]);
+            else if (numf_escape(rounded)) { answer = rounded[0]; rounded[0] = NULL; }
+            numf_clear(rounded, 2); break;
         }
-        if (mpfr_number_p(ratio) && mpfr_cmp_ui(ratio, 1u) < 0) {
-            mpfr_ui_sub(temporary, 1u, ratio, MPFR_RNDD);
-            mpfr_div(tail, ratio, temporary, MPFR_RNDU); mpfr_mul(tail, tail, last, MPFR_RNDU);
-            mpfr_add(tail, tail, error, MPFR_RNDU);
-            mpfr_mul_ui(temporary, absolute_sum, (k + width) * 32, MPFR_RNDU);
-            mpfr_mul_2si(temporary, temporary, -work + 8, MPFR_RNDU);
-            mpfr_add(tail, tail, temporary, MPFR_RNDU);
-            mpfr_abs(tolerance, sum, MPFR_RNDD); mpfr_mul_2si(tolerance, tolerance, -target - 8, MPFR_RNDD);
-            if (mpfr_lessequal_p(tail, tolerance)) { complete = true; break; }
-        }
-        mpfr_mul(power, power, step, MPFR_RNDN);
+        previous[0] = rounded[0]; previous[1] = rounded[1];
+        if (status < 0) break;
+        errno = ERANGE;
     }
-done:
-    if (complete) mpfr_set(out, sum, MPFR_RNDN);
-    mpfr_clears(radius, magnitude, absolute_sum, error, temporary, last, ratio, tail, tolerance, (mpfr_ptr)0);
-    mpc_clear(cached);
-    mpfr_clears(sum, power, step, term, base, (mpfr_ptr)0);
-    for (unsigned j = 0; j < width; ++j) mpfr_clear(coefficients[j]);
-    return complete;
+    numf_clear(previous, 2);
+    return answer;
 }
 
-enum { LERCH_WIDTH = 64, LERCH_HALF = 32, LERCH_HALF_BITS = 5 };
-
-static mpc_t lerch_saved_argument, lerch_saved_order, lerch_saved_offset, lerch_saved_value;
-static mpfr_prec_t lerch_saved_bits;
-static pthread_mutex_t lerch_result_lock = PTHREAD_MUTEX_INITIALIZER;
-
-static bool lerch_same(mpc_srcptr left, mpc_srcptr right)
+static number_t lerch(number_t z, number_t s, number_t a)
 {
-    return !mpc_cmp(left, right) &&
-        (!mpfr_zero_p(mpc_realref(left)) || mpfr_signbit(mpc_realref(left)) == mpfr_signbit(mpc_realref(right))) &&
-        (!mpfr_zero_p(mpc_imagref(left)) || mpfr_signbit(mpc_imagref(left)) == mpfr_signbit(mpc_imagref(right)));
-}
-
-static bool lerch_result_copy(mpc_ptr out, mpc_srcptr argument, mpc_srcptr order, mpc_srcptr offset,
-                              mpfr_prec_t bits)
-{
-    if (pthread_mutex_lock(&lerch_result_lock)) return false;
-    bool found = lerch_saved_bits >= bits && lerch_same(argument, lerch_saved_argument) &&
-                 lerch_same(order, lerch_saved_order) && lerch_same(offset, lerch_saved_offset);
-    if (found) mpc_set(out, lerch_saved_value, MPC_RNDNN);
-    pthread_mutex_unlock(&lerch_result_lock);
-    return found;
-}
-
-static void lerch_result_save(mpc_srcptr value, mpc_srcptr argument, mpc_srcptr order, mpc_srcptr offset,
-                              mpfr_prec_t bits)
-{
-    if (mpc_get_prec(argument) > 16384 || mpc_get_prec(order) > 16384 || mpc_get_prec(offset) > 16384 ||
-        pthread_mutex_lock(&lerch_result_lock)) return;
-    if (!lerch_saved_bits) {
-        mpc_init2(lerch_saved_argument, mpc_get_prec(argument)); mpc_init2(lerch_saved_order, mpc_get_prec(order));
-        mpc_init2(lerch_saved_offset, mpc_get_prec(offset)); mpc_init2(lerch_saved_value, mpc_get_prec(value));
-    } else {
-        mpc_set_prec(lerch_saved_argument, mpc_get_prec(argument));
-        mpc_set_prec(lerch_saved_order, mpc_get_prec(order));
-        mpc_set_prec(lerch_saved_offset, mpc_get_prec(offset)); mpc_set_prec(lerch_saved_value, mpc_get_prec(value));
-    }
-    mpc_set(lerch_saved_argument, argument, MPC_RNDNN); mpc_set(lerch_saved_order, order, MPC_RNDNN);
-    mpc_set(lerch_saved_offset, offset, MPC_RNDNN); mpc_set(lerch_saved_value, value, MPC_RNDNN);
-    lerch_saved_bits = bits;
-    pthread_mutex_unlock(&lerch_result_lock);
-}
-
-typedef struct _lerch_moments_t lerch_moments_t;
-struct _lerch_moments_t {
-    mpz_t real_weights[LERCH_WIDTH], imaginary_weights[LERCH_WIDTH];
-    mpz_t real_sum, imaginary_sum, temporary;
-    mpc_t order, binomial, factor;
-    mpfr_t scratch[4];
-    mpc_t *values;
-    unsigned long count, capacity;
-    mpfr_prec_t precision, weight_precision[2];
-};
-
-static void lerch_moments_clear(lerch_moments_t *moments)
-{
-    for (unsigned long j = 0; j < moments->count; ++j) mpc_clear(moments->values[j]);
-    for (unsigned k = 0; k < LERCH_WIDTH; ++k) {
-        mpz_clear(moments->real_weights[k]); mpz_clear(moments->imaginary_weights[k]);
-    }
-    mpz_clears(moments->real_sum, moments->imaginary_sum, moments->temporary, (mpz_ptr)0);
-    mpc_clear(moments->factor); mpc_clear(moments->binomial); mpc_clear(moments->order);
-    for (unsigned k = 0; k < 4; ++k) mpfr_clear(moments->scratch[k]);
-    free(moments->values);
-}
-
-static bool lerch_moments_init(lerch_moments_t *moments, mpc_srcptr argument, mpc_srcptr order,
-                                mpfr_prec_t precision)
-{
-    moments->count = 0;
-    moments->capacity = (unsigned long)precision + 1024;
-    moments->precision = precision;
-    moments->values = calloc(moments->capacity, sizeof *moments->values);
-    if (!moments->values) return false;
-    mpc_init2(moments->order, precision); mpc_init2(moments->binomial, precision);
-    mpc_init2(moments->factor, precision);
-    mpc_set(moments->order, order, MPC_RNDNN); mpc_set_ui(moments->binomial, 1u, MPC_RNDNN);
-    for (unsigned k = 0; k < 4; ++k) mpfr_init2(moments->scratch[k], precision);
-    mpz_inits(moments->real_sum, moments->imaginary_sum, moments->temporary, (mpz_ptr)0);
-    mpfr_prec_t weight_precision = precision + 96;
-    moments->weight_precision[0] = weight_precision; moments->weight_precision[1] = weight_precision;
-    mpc_t power;
-    mpfr_t scaled;
-    mpc_init2(power, weight_precision); mpfr_init2(scaled, weight_precision);
-    mpc_set_ui(power, 1u, MPC_RNDNN);
-    for (unsigned k = 0; k < LERCH_WIDTH; ++k) {
-        mpz_init(moments->real_weights[k]); mpz_init(moments->imaginary_weights[k]);
-        mpfr_mul_2ui(scaled, mpc_realref(power), (unsigned long)weight_precision, MPFR_RNDN);
-        mpfr_get_z(moments->real_weights[k], scaled, MPFR_RNDN);
-        mpfr_mul_2ui(scaled, mpc_imagref(power), (unsigned long)weight_precision, MPFR_RNDN);
-        mpfr_get_z(moments->imaginary_weights[k], scaled, MPFR_RNDN);
-        mpc_mul(power, power, argument, MPC_RNDNN);
-    }
-    mpfr_clear(scaled); mpc_clear(power);
-    /* At centre B/2, pair z^(B/2+k) with z^(B/2-k). The right slot stores the odd moment's
-     * initial k/(B/2) factor; each family then advances by the squared distance. */
-    for (unsigned k = 1; k < LERCH_HALF; ++k) {
-        mpz_ptr even = moments->real_weights[LERCH_HALF - k], odd = moments->real_weights[LERCH_HALF + k];
-        mpz_sub(moments->temporary, odd, even); mpz_add(even, even, odd);
-        mpz_mul_ui(odd, moments->temporary, k); mpz_tdiv_q_2exp(odd, odd, LERCH_HALF_BITS);
-        even = moments->imaginary_weights[LERCH_HALF - k]; odd = moments->imaginary_weights[LERCH_HALF + k];
-        mpz_sub(moments->temporary, odd, even); mpz_add(even, even, odd);
-        mpz_mul_ui(odd, moments->temporary, k); mpz_tdiv_q_2exp(odd, odd, LERCH_HALF_BITS);
-    }
-    return true;
-}
-
-/* M_j = sum_(k=0)^(B-1) z^k ((k-B/2)/(B/2))^j. Integer multiplication and exact binary scaling
- * advance paired even/odd weights by squared distances, then multiply by (s)_j/j! once.
- * The unpaired left endpoint contributes (-1)^j, and the centre contributes z^(B/2) only for j=0.
- * Each fixed-point update contracts by k^2/1024<1 and truncates by less than 2^(-precision-96).
- * At most 9408 updates of 31 pairs, including scale reductions, leave the moment error below
- * 2^(-precision-72). At full precision, |(s)_j/j!|*2^-j <= (j+16)^16*2^-j <2^62.
- * Once precision shortens by j-256, coefficient growth <2^224 leaves still more guard bits.
- * Both regions fit inside the existing absolute roundoff allowance. */
-static mpc_srcptr lerch_moment(lerch_moments_t *moments, unsigned long index)
-{
-    if (index >= moments->capacity) return NULL;
-    while (moments->count <= index) {
-        mpc_ptr value = moments->values[moments->count];
-        /* All accepted block radii are at most one half. Reserve the same coefficient-growth allowance
-         * as Horner evaluation, so no later block needs more precision than the stored coefficient. */
-        long adjustment = 256 - (long)moments->count;
-        mpfr_prec_t precision = moments->precision;
-        if (adjustment < 0) precision = adjustment < 128 - precision ? 128 : precision + adjustment;
-        mpc_init2(value, precision);
-        unsigned parity = moments->count & 1u;
-        mpfr_prec_t weight_precision = precision + 96;
-        mp_bitcnt_t shift = (mp_bitcnt_t)(moments->weight_precision[parity] - weight_precision);
-        if (moments->count >= 2) shift += 2 * LERCH_HALF_BITS;
-        mpz_set_si(moments->real_sum, parity ? -1 : 1);
-        mpz_mul_2exp(moments->real_sum, moments->real_sum, (mp_bitcnt_t)weight_precision);
-        mpz_set_ui(moments->imaginary_sum, 0u);
-        if (!moments->count) {
-            mpz_add(moments->real_sum, moments->real_sum, moments->real_weights[LERCH_HALF]);
-            mpz_add(moments->imaginary_sum, moments->imaginary_sum, moments->imaginary_weights[LERCH_HALF]);
+    number_t inputs[3] = {z, s, a};
+    request_t request = {.inputs = {z, s, a}, .real = true, .zero = num_real_borrow(NUM_ZERO)};
+    bool exact = true;
+    for (unsigned k = 0; k < 3; ++k) {
+        const number_backend_t *backend = num_backend_of(inputs + k);
+        if (!backend) { errno = EINVAL; return (number_t){0}; }
+        size_t bits = num_get_prec_bits(inputs[k]);
+        if (bits > request.precision) request.precision = bits;
+        exact = exact && num_is_exact(inputs[k]);
+        request.real = request.real && num_is_real(inputs[k]);
+        if (backend->kind == NUMBER_COMPLEX) {
+            request.cartesian = true;
+            for (unsigned c = 0; c < 2; ++c)
+                request.parts[k][c] = numc_component(num_payload(inputs + k), c ? NUMC_IMAGINARY : NUMC_REAL);
+        } else {
+            request.scalar[k] = num_real_borrow(inputs[k]);
+            request.parts[k][0] = request.scalar + k; request.parts[k][1] = &request.zero;
         }
-        for (unsigned k = 1; k < LERCH_HALF; ++k) {
-            unsigned slot = parity ? LERCH_HALF + k : LERCH_HALF - k;
-            mpz_ptr real = moments->real_weights[slot], imaginary = moments->imaginary_weights[slot];
-            if (!mpz_sgn(real) && !mpz_sgn(imaginary)) continue;
-            if (moments->count >= 2) { mpz_mul_ui(real, real, k * k); mpz_mul_ui(imaginary, imaginary, k * k); }
-            mpz_tdiv_q_2exp(real, real, shift); mpz_tdiv_q_2exp(imaginary, imaginary, shift);
-            mpz_add(moments->real_sum, moments->real_sum, real);
-            mpz_add(moments->imaginary_sum, moments->imaginary_sum, imaginary);
-        }
-        moments->weight_precision[parity] = weight_precision;
-        mpfr_set_z(mpc_realref(value), moments->real_sum, MPFR_RNDN);
-        mpfr_div_2ui(mpc_realref(value), mpc_realref(value), (unsigned long)weight_precision, MPFR_RNDN);
-        mpfr_set_z(mpc_imagref(value), moments->imaginary_sum, MPFR_RNDN);
-        mpfr_div_2ui(mpc_imagref(value), mpc_imagref(value), (unsigned long)weight_precision, MPFR_RNDN);
-        if (moments->count) {
-            mpfr_prec_round(mpc_realref(moments->binomial), precision, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(moments->binomial), precision, MPFR_RNDN);
-            if (mpc_get_prec(moments->factor) != precision) {
-                mpc_set_prec(moments->factor, precision);
-                for (unsigned k = 0; k < 4; ++k) mpfr_set_prec(moments->scratch[k], precision);
-            }
-            mpc_add_ui(moments->factor, moments->order, moments->count - 1, MPC_RNDNN);
-            number_mpc_mul_guarded(moments->binomial, moments->binomial, moments->factor, moments->scratch);
-            mpc_div_ui(moments->binomial, moments->binomial, moments->count, MPC_RNDNN);
-        }
-        number_mpc_mul_guarded(value, value, moments->binomial, moments->scratch);
-        ++moments->count;
+        if (k != 1) request.named = request.named || numr_is_named(request.parts[k][0]) ||
+                                                   numr_is_named(request.parts[k][1]);
     }
-    return moments->values[index];
+    if (num_is_zero(z)) return num_pow(a, num_neg(s));
+    if (num_is_zero(s)) return num_div(NUM_ONE, num_sub(NUM_ONE, z));
+    if (num_eq(z, NUM_ONE)) return num_zetah(s, a);
+    if (num_is_real(a) && !num_gt(a, NUM_ZERO)) { errno = EDOM; return (number_t){0}; }
+    request.integral = num_is_integer(s) && num_int_argument(s, &request.index);
+    if (!request.precision) request.precision = num_get_default_prec_bits();
+    if (request.precision > 8192) { errno = ERANGE; return (number_t){0}; }
+    if (request.integral && request.index <= 0 && request.index >= -64) {
+        if (exact) return num_lerch_generating_polynomial(z, a, (unsigned)-request.index);
+        return request.named ? num_refine_math(&request, request.precision, polynomial_work) :
+            polynomial_work(&request, request.precision);
+    }
+    if (!guard(&request)) return (number_t){0};
+    void *value = numf_workspace_run(evaluate, &request);
+    return request.cartesian ? num_complex_publish(value) : num_float_publish(value);
 }
 
-/* Binomial-weighted moments depend only on z and s, so each block evaluates the same polynomial
- * at x=-B/(2*centre). Horner accumulation replaces repeated complex coefficient recurrences. */
-static bool lerch_block(mpc_ptr out, mpfr_ptr tail, unsigned long *used, lerch_moments_t *moments,
-                         mpc_srcptr centre, mpfr_srcptr radius, mpfr_srcptr order_size,
-                         mpfr_srcptr geometric, mpfr_prec_t precision)
+/* Preserve original sources and release all composing identity temporaries before returning. */
+number_t num_lerch_phi(const number_t z, const number_t s, const number_t a)
 {
-    mpfr_t coefficient, ratio, bound, tolerance, logarithm, exponent;
-    mpfr_inits2(64, coefficient, ratio, bound, tolerance, logarithm, exponent, (mpfr_ptr)0);
-    mpfr_set_ui(coefficient, 1u, MPFR_RNDN);
-    mpfr_set_ui_2exp(tolerance, 1u, -precision + 64, MPFR_RNDD);
-    bool complete = false;
-    for (unsigned long j = 1; j < moments->capacity; ++j) {
-        mpfr_add_ui(ratio, order_size, j - 1, MPFR_RNDU);
-        mpfr_div_ui(ratio, ratio, j, MPFR_RNDU); mpfr_mul(ratio, ratio, radius, MPFR_RNDU);
-        mpfr_mul(coefficient, coefficient, ratio, MPFR_RNDU);
-        *used = j;
-        if (j < 32 || j % 8) continue;
-        mpfr_div_ui(ratio, order_size, j + 1, MPFR_RNDU);
-        mpfr_add_ui(ratio, ratio, 1u, MPFR_RNDU); mpfr_mul(ratio, ratio, radius, MPFR_RNDU);
-        mpfr_ui_sub(bound, 1u, ratio, MPFR_RNDD);
-        if (mpfr_sgn(bound) <= 0) continue;
-        mpfr_div(tail, ratio, bound, MPFR_RNDU); mpfr_mul(tail, tail, coefficient, MPFR_RNDU);
-        mpfr_mul(tail, tail, geometric, MPFR_RNDU);
-        if (mpfr_lessequal_p(tail, tolerance)) { complete = true; break; }
+    NUM_SCOPE(scope);
+    if (!scope) return (number_t){0};
+    number_t result = lerch(z, s, a);
+    if (num_is_valid(result) && num_backend_of(&result)->kind != NUMBER_COMPLEX &&
+        (num_backend_of(&z)->kind == NUMBER_COMPLEX || num_backend_of(&s)->kind == NUMBER_COMPLEX ||
+         num_backend_of(&a)->kind == NUMBER_COMPLEX)) {
+        size_t bits = num_get_prec_bits(result);
+        number_t zero = bits ? num_float_publish(numf_small(0, bits)) : NUM_ZERO;
+        result = num_is_valid(zero) ? num_create_from_parts(result, zero) : (number_t){0};
     }
-    if (complete && lerch_moment(moments, *used)) {
-        mpc_t argument, temporary, term;
-        mpfr_t scratch[4];
-        for (unsigned i = 0; i < 4; ++i) mpfr_init2(scratch[i], precision);
-        mpc_init2(argument, precision); mpc_init2(temporary, precision); mpc_init2(term, precision);
-        mpc_ui_div(argument, LERCH_HALF, centre, MPC_RNDNN);
-        mpc_neg(argument, argument, MPC_RNDNN); mpc_set_ui(out, 0u, MPC_RNDNN);
-        mpfr_log2(logarithm, radius, MPFR_RNDU);
-        for (unsigned long j = *used + 1; j-- > 0;) {
-            /* For j<capacity<=9408 and |s|<=16, |(s)_j/j!| <= (j+16)^16 < 2^224.
-             * The extra 256 bits cover that growth and geometric moments. Every shortened step's weighted
-             * absolute error stays below 2^(-precision-32); full-precision steps retain the ordinary budget. */
-            mpfr_mul_ui(exponent, logarithm, j, MPFR_RNDU);
-            long adjustment = mpfr_get_si(exponent, MPFR_RNDU) + 256;
-            mpfr_prec_t next = precision;
-            if (adjustment < 0) next = adjustment < 128 - precision ? 128 : precision + adjustment;
-            mpfr_prec_round(mpc_realref(out), next, MPFR_RNDN);
-            mpfr_prec_round(mpc_imagref(out), next, MPFR_RNDN);
-            if (mpc_get_prec(temporary) != next) { mpc_set_prec(temporary, next); mpc_set_prec(term, next); }
-            for (unsigned i = 0; i < 4; ++i)
-                if (mpfr_get_prec(scratch[i]) != next) mpfr_set_prec(scratch[i], next);
-            mpc_set(temporary, argument, MPC_RNDNN); number_mpc_mul_guarded(out, out, temporary, scratch);
-            mpc_set(term, moments->values[j], MPC_RNDNN); mpc_add(out, out, term, MPC_RNDNN);
-        }
-        mpc_clear(term); mpc_clear(temporary); mpc_clear(argument);
-        for (unsigned i = 0; i < 4; ++i) mpfr_clear(scratch[i]);
-    } else complete = false;
-    mpfr_clears(coefficient, ratio, bound, tolerance, logarithm, exponent, (mpfr_ptr)0);
-    return complete;
-}
-
-/* Sum weighted binomial blocks when their bounded work is preferable to individual complex powers. */
-bool number_lerch_blocks(mpc_ptr out, mpc_srcptr argument, mpc_srcptr order, mpc_srcptr offset, mpfr_prec_t bits)
-{
-    if (bits < 512 || bits > 8192) return false;
-    mpfr_t radius, order_size, offset_size, geometric, end_weight, block_radius, condition;
-    mpfr_t magnitude, scale, absolute_sum, error, local_error, remainder, ratio, temporary;
-    mpfr_inits2(64, radius, order_size, offset_size, geometric, end_weight, block_radius, condition,
-                 magnitude, scale, absolute_sum, error, local_error, remainder, ratio, temporary, (mpfr_ptr)0);
-    mpc_abs(radius, argument, MPFR_RNDU); mpc_abs(order_size, order, MPFR_RNDU);
-    mpc_abs(offset_size, offset, MPFR_RNDU);
-    bool eligible = mpfr_number_p(radius) && mpfr_cmp_d(radius, 0.01) >= 0 && mpfr_cmp_d(radius, 0.9) <= 0 &&
-                    mpfr_number_p(order_size) && mpfr_cmp_ui(order_size, 16u) <= 0 &&
-                    mpfr_number_p(offset_size) && mpfr_cmp_ui(offset_size, 16u) <= 0;
-    if (!eligible) goto bounds_done;
-    if (lerch_result_copy(out, argument, order, offset, bits)) goto bounds_done;
-    mpfr_ui_sub(geometric, 1u, radius, MPFR_RNDD);
-    mpfr_ui_div(geometric, 1u, geometric, MPFR_RNDU);
-    mpfr_pow_ui(end_weight, radius, LERCH_WIDTH - 1, MPFR_RNDU);
-    mpfr_prec_t work = bits + 192;
-    lerch_moments_t moments;
-    if (!lerch_moments_init(&moments, argument, order, work)) { eligible = false; goto bounds_done; }
-    mpc_t sum, power, step, centre, anchor, polynomial, term;
-    mpc_init2(sum, work); mpc_init2(power, work); mpc_init2(step, work); mpc_init2(centre, work);
-    mpc_init2(anchor, work); mpc_init2(polynomial, work); mpc_init2(term, work);
-    mpc_set_ui(sum, 0u, MPC_RNDNN); mpc_set_ui(power, 1u, MPC_RNDNN);
-    mpc_pow_ui(step, argument, LERCH_WIDTH, MPC_RNDNN);
-    mpfr_set_zero(absolute_sum, 1); mpfr_set_zero(error, 1);
-    for (unsigned long k = 0; k < LERCH_WIDTH; ++k) {
-        number_dirichlet_power(term, offset, order, k);
-        mpc_mul(term, term, power, MPC_RNDNN); mpc_add(sum, sum, term, MPC_RNDNN);
-        mpc_abs(magnitude, term, MPFR_RNDU); mpfr_add(absolute_sum, absolute_sum, magnitude, MPFR_RNDU);
-        mpc_mul(power, power, argument, MPC_RNDNN);
-    }
-    bool complete = false;
-    bool finite = mpfr_number_p(mpc_realref(sum)) && mpfr_number_p(mpc_imagref(sum));
-    for (unsigned long k = LERCH_WIDTH; finite && k < 200000;) {
-        unsigned width = LERCH_WIDTH;
-        mpfr_pow_ui(end_weight, radius, width - 1, MPFR_RNDU);
-        mpc_add_ui(centre, offset, k + width / 2, MPC_RNDNN);
-        mpc_abs(scale, centre, MPFR_RNDD); mpfr_ui_div(block_radius, width / 2, scale, MPFR_RNDU);
-        if (mpfr_cmp_d(block_radius, 0.5) > 0) break;
-        mpc_abs(magnitude, power, MPFR_RNDU);
-        if (!mpfr_number_p(magnitude) || mpfr_zero_p(magnitude)) break;
-        /* Bound the whole block before shortening its arithmetic. Powers of z alone miss growth from
-         * negative orders. Re(centre)>0 and |arg(centre)|<=|Im(centre)|/Re(centre) bound the anchor's phase. */
-        if (mpfr_sgn(mpc_realref(order)) < 0) number_mpc_abs_upper(scale, centre);
-        else number_mpc_abs_lower(scale, centre);
-        mpfr_neg(temporary, mpc_realref(order), MPFR_RNDU);
-        mpfr_pow(scale, scale, temporary, MPFR_RNDU);
-        mpfr_abs(condition, mpc_imagref(centre), MPFR_RNDU);
-        mpfr_div(condition, condition, mpc_realref(centre), MPFR_RNDU);
-        mpfr_abs(temporary, mpc_imagref(order), MPFR_RNDU);
-        mpfr_mul(condition, condition, temporary, MPFR_RNDU); mpfr_exp(condition, condition, MPFR_RNDU);
-        mpfr_mul(scale, scale, condition, MPFR_RNDU);
-        mpfr_ui_sub(condition, 1u, block_radius, MPFR_RNDD);
-        mpfr_neg(temporary, order_size, MPFR_RNDN); mpfr_pow(condition, condition, temporary, MPFR_RNDU);
-        mpfr_mul(scale, scale, condition, MPFR_RNDU); mpfr_mul(scale, scale, geometric, MPFR_RNDU);
-        if (mpfr_cmp_ui(scale, 1u) < 0) mpfr_set_ui(scale, 1u, MPFR_RNDN);
-        mpfr_mul(scale, scale, magnitude, MPFR_RNDU);
-        if (!mpfr_number_p(scale) || mpfr_zero_p(scale)) break;
-        mpfr_exp_t exponent = mpfr_get_exp(scale);
-        mpfr_prec_t precision = work;
-        if (exponent < 0) precision = exponent < 128 - work ? 128 : work + exponent;
-        mpc_set_prec(polynomial, precision); mpc_set_prec(anchor, precision); mpc_set_prec(term, precision);
-        number_dirichlet_power(anchor, offset, order, k + width / 2);
-        unsigned long used = 0;
-        if (!lerch_block(polynomial, local_error, &used, &moments, centre, block_radius,
-                          order_size, geometric, precision)) break;
-        mpc_abs(scale, anchor, MPFR_RNDU); mpfr_mul(magnitude, magnitude, scale, MPFR_RNDU);
-        mpfr_mul(local_error, local_error, magnitude, MPFR_RNDU);
-        mpfr_add(error, error, local_error, MPFR_RNDU);
-        mpfr_ui_sub(condition, 1u, block_radius, MPFR_RNDD);
-        mpfr_neg(temporary, order_size, MPFR_RNDN);
-        mpfr_pow(condition, condition, temporary, MPFR_RNDU);
-        mpfr_mul(magnitude, magnitude, condition, MPFR_RNDU);
-        mpfr_mul(remainder, magnitude, end_weight, MPFR_RNDU);
-        mpfr_mul(magnitude, magnitude, geometric, MPFR_RNDU);
-        mpfr_add(absolute_sum, absolute_sum, magnitude, MPFR_RNDU);
-        /* Sum |C_j| <= (1-r)^(-|s|). Quadratic operation counts and 32 extra error bits cover coefficient
-         * recurrences, moment generation/reuse, rounded operands and the omitted coefficient's rounding error. */
-        mpfr_mul_ui(local_error, magnitude, used + 1, MPFR_RNDU);
-        mpfr_mul_ui(local_error, local_error, used + 1, MPFR_RNDU);
-        mpfr_mul_2si(local_error, local_error, -precision + 32, MPFR_RNDU);
-        mpfr_add(error, error, local_error, MPFR_RNDU);
-        mpc_mul(term, polynomial, anchor, MPC_RNDNN);
-        mpc_set(anchor, power, MPC_RNDNN); mpc_mul(term, term, anchor, MPC_RNDNN);
-        mpc_add(sum, sum, term, MPC_RNDNN);
-        mpfr_ui_sub(temporary, k + width - 1, offset_size, MPFR_RNDD);
-        mpfr_ui_div(temporary, 1u, temporary, MPFR_RNDU);
-        mpfr_ui_sub(temporary, 1u, temporary, MPFR_RNDD);
-        mpfr_neg(ratio, order_size, MPFR_RNDN); mpfr_pow(ratio, temporary, ratio, MPFR_RNDU);
-        mpfr_mul(ratio, ratio, radius, MPFR_RNDU);
-        if (mpfr_cmp_ui(ratio, 1u) < 0) {
-            mpfr_ui_sub(temporary, 1u, ratio, MPFR_RNDD);
-            mpfr_div(ratio, ratio, temporary, MPFR_RNDU);
-            mpfr_mul(remainder, remainder, ratio, MPFR_RNDU);
-            mpfr_add(remainder, remainder, error, MPFR_RNDU);
-            mpfr_mul_ui(local_error, absolute_sum, k + width, MPFR_RNDU);
-            mpfr_mul_ui(local_error, local_error, k + width, MPFR_RNDU);
-            mpfr_mul_2si(local_error, local_error, -work + 32, MPFR_RNDU);
-            mpfr_add(remainder, remainder, local_error, MPFR_RNDU);
-            number_mpc_abs_lower(scale, sum);
-            mpfr_mul_2si(scale, scale, -bits - 8, MPFR_RNDD);
-            if (mpfr_number_p(remainder) && mpfr_lessequal_p(remainder, scale)) {
-                complete = true;
-                break;
-            }
-            mpfr_sub(temporary, remainder, error, MPFR_RNDU);
-            if (mpfr_lessequal_p(temporary, scale) && mpfr_greater_p(error, scale)) break;
-        }
-        mpc_mul(power, power, step, MPC_RNDNN);
-        k += width;
-    }
-    if (complete) {
-        lerch_result_save(sum, argument, order, offset, bits);
-        mpc_set(out, sum, MPC_RNDNN);
-    }
-    eligible = complete;
-    mpc_clear(sum); mpc_clear(power); mpc_clear(step); mpc_clear(centre); mpc_clear(anchor);
-    mpc_clear(polynomial); mpc_clear(term); lerch_moments_clear(&moments);
-bounds_done:
-    mpfr_clears(radius, order_size, offset_size, geometric, end_weight, block_radius, condition,
-                magnitude, scale, absolute_sum, error, local_error, remainder, ratio, temporary, (mpfr_ptr)0);
-    return eligible;
-}
-
-static void __attribute__((destructor)) lerch_result_shutdown(void)
-{
-    if (!lerch_saved_bits) return;
-    mpc_clear(lerch_saved_argument); mpc_clear(lerch_saved_order);
-    mpc_clear(lerch_saved_offset); mpc_clear(lerch_saved_value);
+    return number_scope_result(&scope, result);
 }

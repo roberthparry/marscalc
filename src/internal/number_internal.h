@@ -65,21 +65,6 @@ num_display_t number_binary_display(number_t a, number_t b, const num_display_t 
 number_t number_zeta_second_derivative(number_t x);
 
 /**
- * @brief Evaluate the private weighted polylogarithmic Lambert kernel used by q-function calculus.
- * @param a Borrowed polylogarithm multiplier.
- * @param q Borrowed non-zero base, with principal powers.
- * @param z Borrowed initial coordinate.
- * @param weight Non-negative integer polynomial weight, at most 64.
- * @param order Integer polylogarithm order in [-32,32].
- * @param count Number of terms, at most 100000, or SIZE_MAX for the infinite section.
- * @return Owned sum of (n+z)^weight Li_order(a q^(n+z)), starting at n=0; release with num_destroy().
- * Infinite sections require |q|<1. Invalid input, poles, exhausted work and non-convergence
- * return NaN. This private kernel also implements the explicitly defined public num_lambert_S() convention.
- * Inputs are unchanged; local scratch and temporary precision follow the calling thread.
- */
-number_t number_lambert_series(number_t a, number_t q, number_t z, unsigned weight, long order, size_t count);
-
-/**
  * @brief Evaluate analytic mixed q-base and argument partials of q-digamma without finite differences.
  * @param q Borrowed base; real q>1 uses reciprocal-base continuation.
  * @param z Borrowed argument on the principal branch, away from poles.
@@ -152,8 +137,8 @@ typedef enum number_const_id_t {
     NUMBER_CONST_STANDARD_GRAVITY,
     NUMBER_CONST_ASTRONOMICAL_UNIT,
     NUMBER_CONST_JULIAN_YEAR,
-    NUMBER_CONST_CATALAN, /**< Catalan constant G, correctly rounded by MPFR. */
-    NUMBER_CONST_APERY, /**< Apéry constant ζ(3), correctly rounded by MPFR. */
+    NUMBER_CONST_CATALAN, /**< Symbolic identity of Catalan's constant G. */
+    NUMBER_CONST_APERY, /**< Symbolic identity of Apéry's constant ζ(3). */
     NUMBER_CONST_COUNT
 } number_const_id_t;
 
@@ -181,13 +166,6 @@ bool number_sincos_identity(number_t angle, number_t *sine, number_t *cosine);
  * @return Native invalid-value sentinel with no allocated numeric storage.
  */
 number_t number_invalid(void);
-
-/**
- * @brief Report whether the borrowed number uses shared immortal storage.
- * @param number Borrowed numeric input; passing it by value does not transfer its storage.
- * @return True when the documented structural property holds; false otherwise.
- */
-bool num_is_immortal(number_t number);
 
 /**
  * @brief Report whether the borrowed number uses the arbitrary-precision real backend.
@@ -289,7 +267,6 @@ typedef struct _number_appell_plan_t {
  */
 bool number_appell_series_plan(unsigned family, const number_t *parameters, number_t x_radius,
                                 number_t y_radius, size_t precision, number_appell_plan_t *plan);
-
 
 /** @brief Suspend numeric scope allocation until lexical-scope cleanup resumes it automatically. */
 #define NUM_SCOPE_SUSPEND(name)                                                                                        \

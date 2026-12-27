@@ -6,11 +6,12 @@ arithmetic, adjustable precision, saved sessions, Undo/Redo and offline Help.
 
 Numerical foundations
 
-The embedded libmarscalc support library uses GNU GMP for exact integers
-(mpz_t) and rational fractions (mpq_t), GNU MPFR for multiprecision real
-floating-point arithmetic, and GNU MPC for multiprecision complex floating-point
-arithmetic. MARS adds further numerical functions, representations and calculator
-facilities. MPZ and MPQ are parts of GMP, not separate libraries.
+The embedded libmarscalc support library provides MARS's own exact integers,
+rational fractions and multiprecision real and complex arithmetic. It does not
+link against GNU GMP, MPFR or MPC. Those libraries remain independent numerical
+references for developer verification and benchmarks in the full MARS repository.
+Earlier MARS releases used them as arithmetic backends; their historical
+attributions and links are retained below and in the distribution notices.
 
 The accompanying README.md introduces the calculator, illustrates both entry
 modes, links to the Ubuntu downloads and explains how to report problems.
@@ -37,7 +38,7 @@ the original photographs are not bundled. The SVGs retain source descriptions.
 
 Build on Ubuntu 24.04 or newer
 
-  sudo apt install build-essential pkg-config libgtk-4-dev libgmp-dev libmpfr-dev libmpc-dev libunistring-dev libsodium-dev librsvg2-common
+  sudo apt install build-essential pkg-config libgtk-4-dev libunistring-dev libsodium-dev librsvg2-common
   make -j1
 
 Run the resulting programme:

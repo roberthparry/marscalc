@@ -12,7 +12,7 @@
 #include <string.h>
 
 #define MARS_SHARED_NUMBER_STORAGE_INTERNAL_ACCESS
-#include "internal/number_storage_internal.h"
+#include "number_storage_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_replay_data_internal.h"
 

@@ -8,7 +8,7 @@
  * The forward Lambert map and normal quantile compose native numerical operations at the selected precision.
  */
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_math_internal.h"
 

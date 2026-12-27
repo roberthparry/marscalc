@@ -1,16 +1,12 @@
 /**
  * @file number_storage.c
- * @brief Lossless, bounded numeric records for native application session snapshots.
+ * @brief Lossless bounded numerical records for application sessions.
  *
- * Retains backend words, exact integers/fractions, signed zeros and MPFR significands with their original
- * precision. Complex components are framed independently. Decoding never invokes the expression parser,
- * changes global precision or replays a saved calculation. Named real constants retain their identity for
- * subsequent precision changes. Optional display-policy records preserve per-component presentation metadata
- * without changing numeric storage; nested complex or policy records are bounded and validated.
- * The controlled number facade owns this
- * interface; ordinary mathematical text conversion remains in number_format.c.
+ * Exact integers and fractions use hexadecimal magnitudes. Floating records retain their complete dyadic
+ * significands, binary scales, signed zeros, selected precision and named identities. Complex coordinates
+ * are framed separately. The reader also accepts earlier binary64 and double-double records without changing
+ * global precision or evaluating an expression. Display-policy wrappers preserve independent component policies.
  */
-#include <complex.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <math.h>
@@ -18,172 +14,116 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "number-t.h"
 #include "string-t.h"
-#define MARS_SHARED_NUMBER_STORAGE_INTERNAL_ACCESS
-#include "internal/number_storage_internal.h"
-#define MARS_NUMBER_INTERNAL_ACCESS
+#define MARS_SHARED_NUMBER_INTERNAL_ACCESS
 #include "number_internal.h"
+#define MARS_SHARED_NUMBER_STORAGE_INTERNAL_ACCESS
+#include "number_storage_internal.h"
+#define MARS_NUMBER_DISPATCH_INTERNAL_ACCESS
+#include "number_dispatch.h"
+#define MARS_NUMBER_INTEGER_INTERNAL_ACCESS
+#include "number_integer.h"
+#define MARS_NUMBER_NUMERIC_INTERNAL_ACCESS
+#include "number_numeric.h"
+#define MARS_NUMBER_COMPLEX_INTERNAL_ACCESS
+#include "number_complex.h"
+#define MARS_NUMBER_DISPLAY_INTERNAL_ACCESS
+#include "number_display.h"
 
 enum { NUMBER_STORAGE_LIMIT = 1048576 };
 
-/* Stable wire identifiers for exact small constants without named-constant spellings. */
-static const char *const storage_rational_keys[] = {
-    [NUMBER_CONST_ZERO]         = "#0",
-    [NUMBER_CONST_ONE]          = "#1",
-    [NUMBER_CONST_NEG_ONE]      = "#2",
-    [NUMBER_CONST_HALF]         = "#3",
-    [NUMBER_CONST_ONE_AND_HALF] = "#4",
-    [NUMBER_CONST_ONE_THIRD]    = "#5",
-    [NUMBER_CONST_QUARTER]      = "#6",
-    [NUMBER_CONST_ONE_SIXTH]    = "#7",
-    [NUMBER_CONST_ONE_EIGHTH]   = "#8",
-    [NUMBER_CONST_ONE_TENTH]    = "#9",
-    [NUMBER_CONST_TWO]          = "#10",
-    [NUMBER_CONST_TEN]          = "#11",
-};
-
-static bool storage_constant_id(const char *key, number_const_id_t *id)
+static string_t *storage_integer(number_t value)
 {
-    static const number_const_id_t rational_ids[] = {
-        NUMBER_CONST_ZERO, NUMBER_CONST_ONE, NUMBER_CONST_NEG_ONE, NUMBER_CONST_HALF,
-        NUMBER_CONST_ONE_AND_HALF, NUMBER_CONST_ONE_THIRD, NUMBER_CONST_QUARTER, NUMBER_CONST_ONE_SIXTH,
-        NUMBER_CONST_ONE_EIGHTH, NUMBER_CONST_ONE_TENTH, NUMBER_CONST_TWO, NUMBER_CONST_TEN
-    };
-    if (*key == '#') {
-        char *end = NULL;
-        errno = 0;
-        unsigned long index = strtoul(key + 1, &end, 10);
-        if (errno || end == key + 1 || *end || index >= sizeof rational_ids / sizeof *rational_ids)
-            return false;
-        *id = rational_ids[index];
-        return true;
-    }
-    string_t *name = string_new_with(key);
-    number_t constant = NUM_NAN;
-    bool ok = name && num_constant_value_text(name, &constant) && number_const_id_from_immortal(&constant, id);
-    num_destroy(&constant);
-    string_free(name);
-    return ok;
-}
-
-static string_t *storage_words(unsigned tag, const double *words, unsigned count)
-{
-    _Static_assert(sizeof(double) == sizeof(uint64_t), "Numeric records require 64-bit floating-point words");
-    string_t *out = string_sprintf("%u|", tag);
-    for (unsigned i = 0; out && i < count; ++i) {
-        uint64_t bits;
-        memcpy(&bits, words + i, sizeof bits);
-        if (string_append_format(out, "%s%016" PRIx64, i ? " " : "", bits) < 0) {
-            string_free(out);
-            return NULL;
-        }
-    }
-    return out;
-}
-
-static string_t *storage_double(const number_private_t *value)
-{
-    return storage_words(0, &value->value.d, 1);
-}
-
-static string_t *storage_qfloat(const number_private_t *value)
-{
-    const double words[] = {value->value.qf.hi, value->value.qf.lo};
-    return storage_words(1, words, 2);
-}
-
-static string_t *storage_qcomplex(const number_private_t *value)
-{
-    const qcomplex_t z = value->value.qc;
-    const double words[] = {z.re.hi, z.re.lo, z.im.hi, z.im.lo};
-    return storage_words(2, words, 4);
-}
-
-static string_t *storage_integer(const number_private_t *value)
-{
-    char *digits = mpz_get_str(NULL, 16, number_mpz_value(value->value.mpz));
+    char *digits = num_to_base(value, 16);
     string_t *out = digits ? string_sprintf("3|%s", digits) : NULL;
     free(digits);
     return out;
 }
 
-static string_t *storage_fraction(const number_private_t *value)
+static string_t *storage_fraction(number_t value)
 {
-    char *digits = mpq_get_str(NULL, 16, number_mpq_value(value->value.mpq));
-    string_t *out = digits ? string_sprintf("4|%s", digits) : NULL;
-    free(digits);
-    return out;
-}
-
-static string_t *storage_mpfr(const number_private_t *value)
-{
-    mpfr_srcptr real = number_mpfr_value(value->value.mpfr);
-    if (mpfr_get_prec(real) > NUMBER_STORAGE_LIMIT)
+    NUM_SCOPE(scope);
+    number_t n = {0}, d = {0};
+    if (!number_real_fraction_parts(value, &n, &d))
         return NULL;
-    mpz_t coefficient;
-    mpz_init(coefficient);
-    mpfr_exp_t exponent = mpfr_zero_p(real) ? 0 : mpfr_get_z_2exp(coefficient, real);
-    char *digits = mpz_get_str(NULL, 16, coefficient);
-    /* Reuse the canonical registry only for tagged constants, never infer a name from an ordinary value. */
-    number_const_id_t id = value->value.mpfr->constant_id;
-    const char *name = id == NUMBER_CONST_COUNT ? "" :
-                       (unsigned)id < sizeof storage_rational_keys / sizeof *storage_rational_keys ?
-                           storage_rational_keys[id] : num_constant_name(*(const number_t *)value);
-    string_t *out = digits && name ? string_sprintf("5|%lu %ld %u %s|%s", (unsigned long)mpfr_get_prec(real),
-                                                    (long)exponent, !!mpfr_signbit(real), digits, name) : NULL;
-    if (out && value->value.mpfr->pi_multiple) {
-        char *multiple = mpq_get_str(NULL, 16, value->value.mpfr->pi_multiple);
-        if (!multiple || string_append_format(out, "#pi:%s", multiple) < 0) {
-            string_free(out);
-            out = NULL;
+    char *a = num_to_base(n, 16), *b = num_to_base(d, 16);
+    string_t *out = a && b ? string_sprintf("4|%s/%s", a, b) : NULL;
+    free(a);
+    free(b);
+    return out;
+}
+
+static string_t *storage_float(number_t value)
+{
+    numf_view_t view;
+    if (!numf_borrow(num_payload(&value), &view) || view.precision > NUMBER_STORAGE_LIMIT)
+        return NULL;
+    number_t coefficient = num_integer_from_words(view.words, view.count, view.negative);
+    char *digits = num_is_valid(coefficient) ? num_to_base(coefficient, 16) : NULL;
+    const char *name = num_constant_name(value);
+    string_t *pi_name = NULL;
+    if (!name && numf_is_pi_recipe(num_payload(&value))) {
+        number_t factor = {0}, n = {0}, d = {0};
+        if (numf_pi_factor(num_payload(&value), &factor) > 0 && num_get_fraction_parts(factor, &n, &d)) {
+            char *a = num_to_base(n, 16), *b = num_to_base(d, 16);
+            if (a && b) pi_name = string_sprintf("#pi:%s/%s", a, b);
+            free(a); free(b);
         }
-        free(multiple);
+        num_destroy(&factor); num_destroy(&n); num_destroy(&d);
+        if (!pi_name) { free(digits); num_destroy(&coefficient); return NULL; }
+        name = string_c_str(pi_name);
     }
+    unsigned tag = num_bit_length(coefficient) > view.precision ? 9 : 5;
+    string_t *out = digits ? string_sprintf("%u|%zu %" PRId64 " %u %s|%s", tag, view.precision,
+                                             view.scale, (unsigned)view.negative, digits, name ? name : "") : NULL;
     free(digits);
-    mpz_clear(coefficient);
+    string_free(pi_name);
+    num_destroy(&coefficient);
     return out;
 }
 
-static string_t *storage_cdouble(const number_private_t *value)
+static string_t *storage_complex(number_t value)
 {
-    const double words[] = {creal(value->value.cd.value), cimag(value->value.cd.value)};
-    return storage_words(6, words, 2);
-}
-
-static string_t *storage_complex(const number_private_t *value)
-{
-    string_t *real = number_storage_encode(*number_complex_real_ref(value->value.cx));
-    string_t *imaginary = number_storage_encode(*number_complex_imag_ref(value->value.cx));
-    string_t *out = real && imaginary ? string_sprintf("7|%zu|%zu|%s%s", value->value.cx->precision_bits,
-                                                       string_byte_length(real),
-                                                       string_c_str(real), string_c_str(imaginary)) : NULL;
-    string_free(imaginary);
-    string_free(real);
+    const numc_t *parts = num_payload(&value);
+    number_t real = numr_borrow_number(numc_component(parts, NUMC_REAL));
+    number_t imaginary = numr_borrow_number(numc_component(parts, NUMC_IMAGINARY));
+    real = number_with_display(real, num_component_display(value, false));
+    imaginary = number_with_display(imaginary, num_component_display(value, true));
+    string_t *a = number_storage_encode(real), *b = number_storage_encode(imaginary);
+    string_t *out = a && b ? string_sprintf("7|%zu|%zu|%s%s", num_get_prec_bits(value), string_byte_length(a),
+                                            string_c_str(a), string_c_str(b)) : NULL;
+    string_free(a);
+    string_free(b);
     return out;
 }
 
-/* Encode the concrete representation through direct backend dispatch, without numerical conversion. */
+/* Encode native storage through its concrete category without a numerical round trip. */
 string_t *number_storage_encode(number_t value)
 {
-    static string_t *(*const encode[])(const number_private_t *) = {
-        [NUMBER_INVALID] = NULL,
-        [NUMBER_DOUBLE] = storage_double,
-        [NUMBER_QFLOAT] = storage_qfloat,
-        [NUMBER_QCOMPLEX] = storage_qcomplex,
-        [NUMBER_MPZ] = storage_integer,
-        [NUMBER_MPQ] = storage_fraction,
-        [NUMBER_MPFR] = storage_mpfr,
-        [NUMBER_CDOUBLE] = storage_cdouble,
-        [NUMBER_COMPLEX] = storage_complex,
-    };
-    const number_private_t *native = number_impl_const(&value);
-    if (!num_is_finite(value) || (unsigned)native->kind >= sizeof encode / sizeof *encode || !encode[native->kind])
+    const number_backend_t *backend = num_backend_of(&value);
+    if (!backend || !num_is_finite(value))
         return NULL;
-    string_t *text = encode[native->kind](native);
-    if (text && (native->display == NUM_DISPLAY_EXACT || native->display == NUM_DISPLAY_FLOATING)) {
-        string_t *record = string_sprintf("8|%u|%s", (unsigned)native->display, string_c_str(text));
+    static string_t *(*const encoders[NUMBER_KIND_COUNT])(number_t) = {
+        [NUMBER_INTEGER]  = storage_integer,
+        [NUMBER_U16]      = storage_integer,
+        [NUMBER_I16]      = storage_integer,
+        [NUMBER_U32]      = storage_integer,
+        [NUMBER_I32]      = storage_integer,
+        [NUMBER_U64]      = storage_integer,
+        [NUMBER_I64]      = storage_integer,
+        [NUMBER_U128]     = storage_integer,
+        [NUMBER_I128]     = storage_integer,
+        [NUMBER_RATIONAL] = storage_fraction,
+        [NUMBER_FLOAT]    = storage_float,
+        [NUMBER_COMPLEX]  = storage_complex,
+    };
+    string_t *text = encoders[backend->kind] ? encoders[backend->kind](value) : NULL;
+    num_display_t display = num_display_override(value);
+    if (text && (display == NUM_DISPLAY_EXACT || display == NUM_DISPLAY_FLOATING)) {
+        string_t *wrapped = string_sprintf("8|%u|%s", (unsigned)display, string_c_str(text));
         string_free(text);
-        text = record;
+        text = wrapped;
     }
     if (text && string_byte_length(text) > NUMBER_STORAGE_LIMIT) {
         string_free(text);
@@ -192,200 +132,177 @@ string_t *number_storage_encode(number_t value)
     return text;
 }
 
-static bool storage_read_words(const char *text, double *words, unsigned count)
-{
-    for (unsigned i = 0; i < count; ++i) {
-        char *end = NULL;
-        if (strlen(text) < 16 || strspn(text, "0123456789abcdef") < 16)
-            return false;
-        errno = 0;
-        uint64_t bits = strtoull(text, &end, 16);
-        if (errno || end != text + 16)
-            return false;
-        memcpy(words + i, &bits, sizeof bits);
-        if (!isfinite(words[i]))
-            return false;
-        text = end;
-        if (i + 1 < count && *text++ != ' ')
-            return false;
-    }
-    return !*text;
-}
-
 static number_t storage_read_scalar(unsigned tag, const char *text)
 {
     static const unsigned counts[] = {1, 2, 4, 0, 0, 0, 2};
+    unsigned count = counts[tag];
     double words[4];
-    if (!storage_read_words(text, words, counts[tag]))
-        return NUM_NAN;
-    if (tag == 0)
-        return number_take(number_wrap_double(words[0]));
-    if (tag == 1)
-        return number_take(number_wrap_qfloat((qfloat_t){words[0], words[1]}));
-    if (tag == 2)
-        return number_take(number_wrap_qcomplex(qc_make((qfloat_t){words[0], words[1]},
-                                                        (qfloat_t){words[2], words[3]})));
-    return number_take(number_wrap_cdouble(CMPLX(words[0], words[1])));
-}
-
-static number_t storage_read_integer(const char *text)
-{
-    number_mpz_t *value = number_mpz_new();
-    if (!value || mpz_set_str(value->value, text, 16)) {
-        number_mpz_free(value);
-        return NUM_NAN;
+    for (unsigned i = 0; i < count; ++i) {
+        char *end = NULL;
+        if (strlen(text) < 16 || strspn(text, "0123456789abcdef") < 16)
+            return (number_t){0};
+        errno = 0;
+        uint64_t bits = strtoull(text, &end, 16);
+        if (errno || end != text + 16)
+            return (number_t){0};
+        memcpy(words + i, &bits, sizeof(bits));
+        if (!isfinite(words[i]))
+            return (number_t){0};
+        text = end;
+        if (i + 1 < count && *text++ != ' ')
+            return (number_t){0};
     }
-    return number_take(number_wrap_mpz(value));
+    if (*text)
+        return (number_t){0};
+    if (tag == 0)
+        return num_create_from_double(words[0]);
+    if (tag == 1)
+        return num_create_from_qfloat((qfloat_t){words[0], words[1]});
+    if (tag == 2)
+        return num_create_from_qcomplex(qc_make((qfloat_t){words[0], words[1]}, (qfloat_t){words[2], words[3]}));
+    number_t real = num_create_from_double(words[0]), imaginary = num_create_from_double(words[1]);
+    number_t value = num_create_from_parts(real, imaginary);
+    num_destroy(&real);
+    num_destroy(&imaginary);
+    return value;
 }
 
 static number_t storage_read_fraction(const char *text)
 {
-    number_mpq_t *value = number_mpq_new();
-    if (!value || mpq_set_str(value->value, text, 16) || !mpz_sgn(mpq_denref(value->value))) {
-        number_mpq_free(value);
-        return NUM_NAN;
+    NUM_SCOPE(scope);
+    const char *slash = strchr(text, '/');
+    if (!slash || slash == text || !slash[1] || strchr(slash + 1, '/'))
+        return (number_t){0};
+    string_t *top = string_new();
+    if (!top || string_append_bytes(top, text, (size_t)(slash - text))) {
+        string_free(top);
+        return (number_t){0};
     }
-    mpq_canonicalize(value->value);
-    /* Restoration preserves the stored exact backend, independently of the arithmetic rational-size budget. */
-    number_t result = NUM_NAN;
-    result.storage[0] = NUMBER_MPQ;
-    number_impl(&result)->value.mpq = value;
-    number_scope_register_value(&result);
-    return result;
+    number_t n = num_create_from_base(string_c_str(top), 16), d = num_create_from_base(slash + 1, 16);
+    string_free(top);
+    if (!num_is_valid(n) || !num_is_valid(d) || num_sign(d) <= 0)
+        return (number_t){0};
+    return number_scope_result(&scope, num_div(n, d));
 }
 
-static number_t storage_read_mpfr(const char *text)
+static bool storage_constant(const char *key, number_t *constant)
 {
-    unsigned long bits;
-    long exponent;
+    static const number_t *const rationals[] = {
+        &NUM_ZERO, &NUM_ONE, &NUM_NEG_ONE, &NUM_HALF, &NUM_ONE_AND_HALF, &NUM_ONE_THIRD,
+        &NUM_QUARTER, &NUM_ONE_SIXTH, &NUM_ONE_EIGHTH, &NUM_ONE_TENTH, &NUM_TWO, &NUM_TEN
+    };
+    if (*key != '#')
+        return num_constant_value(key, constant);
+    char *end = NULL;
+    errno = 0;
+    unsigned long index = strtoul(key + 1, &end, 10);
+    if (errno || end == key + 1 || *end || index >= sizeof(rationals) / sizeof(*rationals))
+        return false;
+    *constant = *rationals[index];
+    return true;
+}
+
+static number_t storage_read_float(const char *text, bool captured)
+{
+    NUM_SCOPE(scope);
+    size_t bits;
+    int64_t exponent;
     unsigned negative;
     int used = 0;
-    if (sscanf(text, "%lu %ld %u %n", &bits, &exponent, &negative, &used) != 3 || bits < MPFR_PREC_MIN ||
+    if (sscanf(text, "%zu %" SCNd64 " %u %n", &bits, &exponent, &negative, &used) != 3 || !bits ||
         bits > NUMBER_STORAGE_LIMIT || negative > 1 || !text[used])
-        return NUM_NAN;
-    mpz_t coefficient;
-    mpz_init(coefficient);
+        return (number_t){0};
     const char *name = strchr(text + used, '|');
     size_t length = name ? (size_t)(name - text - used) : strlen(text + used);
     string_t *digits = string_new();
-    bool ok = digits && !string_append_bytes(digits, text + used, length) &&
-              !mpz_set_str(coefficient, string_c_str(digits), 16) && mpz_sizeinbase(coefficient, 2) <= bits;
+    bool ok = digits && !string_append_bytes(digits, text + used, length);
+    number_t coefficient = ok ? num_create_from_base(string_c_str(digits), 16) : (number_t){0};
     string_free(digits);
-    number_mpfr_t *value = ok ? number_mpfr_new_prec(bits) : NULL;
-    if (value) {
-        ok = !mpfr_set_z_2exp(value->value, coefficient, exponent, MPFR_RNDN) &&
-             mpfr_number_p(value->value) && (mpz_sgn(coefficient) == 0 || !mpfr_zero_p(value->value));
-        if (!mpz_sgn(coefficient))
-            mpfr_set_zero(value->value, negative ? -1 : 1);
-    }
-    mpz_clear(coefficient);
-    if (!value || !ok) {
-        number_mpfr_free(value);
-        return NUM_NAN;
-    }
-    number_t result = number_take(number_wrap_mpfr(value));
-    if (name && !strncmp(name + 1, "#pi:", 4)) {
-        mpq_t multiple;
-        mpq_init(multiple);
-        ok = !mpq_set_str(multiple, name + 5, 16) && mpz_sgn(mpq_denref(multiple)) > 0;
-        if (ok)
-            mpq_canonicalize(multiple);
-        number_t reference = ok ? number_from_pi_coefficient(multiple, bits) : NUM_NAN;
-        ok = num_is_finite(reference) && num_is_real(reference) &&
-             number_kind_value(&reference) == NUMBER_MPFR;
-        const number_mpfr_t *native = ok ? number_impl_const(&reference)->value.mpfr : NULL;
-        mpfr_srcptr real = native ? number_mpfr_value(native) : NULL;
-        ok = real && !mpfr_cmp(value->value, real) && !!mpfr_signbit(value->value) == !!mpfr_signbit(real);
-        if (ok) {
-            value->pi_multiple = malloc(sizeof *value->pi_multiple);
-            ok = value->pi_multiple != NULL;
-            if (ok) {
-                mpq_init(value->pi_multiple);
-                mpq_set(value->pi_multiple, multiple);
-                value->pi_cache_valid = true;
-            }
-        }
-        num_destroy(&reference);
-        mpq_clear(multiple);
-        if (!ok) {
-            num_destroy(&result);
-            return NUM_NAN;
-        }
-        return result;
-    }
+    number_integer_view_t view;
+    size_t significant = num_bit_length(coefficient);
+    if (!num_integer_borrow(&coefficient, &view) || significant > (captured ? NUMBER_STORAGE_LIMIT : bits) ||
+        (captured && (significant <= bits || (name && name[1]))) ||
+        (view.count && view.negative != !!negative))
+        return (number_t){0};
+    numf_t *point = captured ? numf_capture_words(view.words, view.count, exponent, negative, bits) :
+                              numf_from_words(view.words, view.count, exponent, negative, bits);
+    number_t result = num_float_publish(point);
+    if (!num_is_finite(result))
+        return (number_t){0};
     if (name && name[1]) {
-        number_const_id_t id = NUMBER_CONST_COUNT;
-        ok = storage_constant_id(name + 1, &id);
-        number_mpfr_t *reference = ok ? number_mpfr_from_const_id(id, bits) : NULL;
-        ok = reference && !mpfr_cmp(value->value, reference->value) &&
-             !!mpfr_signbit(value->value) == !!mpfr_signbit(reference->value);
-        number_mpfr_free(reference);
-        if (!ok) {
-            num_destroy(&result);
-            return NUM_NAN;
+        number_t reference = {0};
+        if (!strncmp(name + 1, "#pi:", 4)) {
+            number_t multiple = storage_read_fraction(name + 5);
+            reference = num_mul(num_const_prec(NUM_PI, bits), multiple);
+        } else {
+            number_t constant = {0};
+            if (storage_constant(name + 1, &constant))
+                reference = num_const_prec(constant, bits);
         }
-        number_impl(&result)->value.mpfr->constant_id = id;
+        if (!num_is_finite(reference) || !num_eq(result, reference))
+            return (number_t){0};
+        if (num_get_prec_bits(reference))
+            result = reference;
     }
-    return result;
+    return number_scope_result(&scope, result);
 }
 
-/* Decode complete records only; complex nesting is limited to real scalar components. */
-number_t number_storage_decode(const string_t *text)
+static number_t storage_decode(const string_t *text, bool allow_complex, bool allow_policy)
 {
     if (!text || string_byte_length(text) < 3 || string_byte_length(text) > NUMBER_STORAGE_LIMIT ||
         memchr(string_c_str(text), 0, string_byte_length(text)))
-        return NUM_NAN;
+        return (number_t){0};
     const char *bytes = string_c_str(text);
-    if (bytes[1] != '|' || bytes[0] < '0' || bytes[0] > '8')
-        return NUM_NAN;
-    unsigned tag = bytes[0] - '0';
+    if (bytes[1] != '|' || bytes[0] < '0' || bytes[0] > '9')
+        return (number_t){0};
+    unsigned tag = (unsigned)(bytes[0] - '0');
     if (tag == 8) {
         size_t length = string_byte_length(text);
-        if (length < 7 || (bytes[2] != '1' && bytes[2] != '2') || bytes[3] != '|' ||
-            bytes[4] < '0' || bytes[4] > '7' || bytes[5] != '|') return NUM_NAN;
+        if (!allow_policy || length < 7 || (bytes[2] != '1' && bytes[2] != '2') || bytes[3] != '|')
+            return (number_t){0};
         string_t *inner = string_substr(text, 4, length - 4);
-        number_t value = inner ? number_storage_decode(inner) : NUM_NAN;
+        number_t value = storage_decode(inner, allow_complex, false);
         string_free(inner);
         return number_with_display(value, (num_display_t)(bytes[2] - '0'));
     }
     if (tag < 3 || tag == 6)
         return storage_read_scalar(tag, bytes + 2);
     if (tag == 3)
-        return storage_read_integer(bytes + 2);
+        return num_create_from_base(bytes + 2, 16);
     if (tag == 4)
         return storage_read_fraction(bytes + 2);
-    if (tag == 5)
-        return storage_read_mpfr(bytes + 2);
+    if (tag == 5 || tag == 9)
+        return storage_read_float(bytes + 2, tag == 9);
+    if (!allow_complex)
+        return (number_t){0};
     char *end = NULL;
     errno = 0;
     unsigned long precision = strtoul(bytes + 2, &end, 10);
     if (errno || end == bytes + 2 || *end != '|' || precision > NUMBER_STORAGE_LIMIT)
-        return NUM_NAN;
+        return (number_t){0};
     const char *length_text = end + 1;
     unsigned long length = strtoul(length_text, &end, 10);
     size_t total = string_byte_length(text);
     if (errno || end == length_text || *end != '|' || length >= total - (size_t)(end + 1 - bytes))
-        return NUM_NAN;
+        return (number_t){0};
     size_t offset = (size_t)(end + 1 - bytes);
-    string_t *real_text = string_substr(text, offset, length);
-    string_t *imaginary_text = string_substr(text, offset + length, total - offset - length);
-    /* Only scalar tags may occur inside a complex record, so decoding cannot recurse without a bound. */
-    const char *real_bytes = real_text ? string_c_str(real_text) : "";
-    const char *imaginary_bytes = imaginary_text ? string_c_str(imaginary_text) : "";
-    bool scalar = real_text && imaginary_text && *real_bytes != '7' && *imaginary_bytes != '7' &&
-                  (*real_bytes != '8' || (string_byte_length(real_text) > 5 && real_bytes[4] != '7')) &&
-                  (*imaginary_bytes != '8' || (string_byte_length(imaginary_text) > 5 && imaginary_bytes[4] != '7'));
-    number_t real = scalar ? number_storage_decode(real_text) : NUM_NAN;
-    number_t imaginary = scalar ? number_storage_decode(imaginary_text) : NUM_NAN;
-    string_free(imaginary_text);
-    string_free(real_text);
-    if (!num_is_finite(real) || !num_is_finite(imaginary) || !num_is_real(real) || !num_is_real(imaginary)) {
-        num_destroy(&imaginary);
-        num_destroy(&real);
-        return NUM_NAN;
-    }
-    number_t out = number_take(number_wrap_complex_parts(real, imaginary));
-    if (num_is_finite(out))
-        number_impl(&out)->value.cx->precision_bits = precision;
-    return out;
+    string_t *a = string_substr(text, offset, length);
+    string_t *b = string_substr(text, offset + length, total - offset - length);
+    number_t real = storage_decode(a, false, true), imaginary = storage_decode(b, false, true);
+    string_free(a);
+    string_free(b);
+    number_t result = num_is_finite(real) && num_is_finite(imaginary) && num_is_real(real) && num_is_real(imaginary) ?
+        num_create_from_parts(real, imaginary) : (number_t){0};
+    if (precision && num_is_valid(result) && num_get_prec_bits(result) != precision &&
+        num_set_prec_bits(&result, precision))
+        num_destroy(&result);
+    num_destroy(&real);
+    num_destroy(&imaginary);
+    return result;
+}
+
+/* Decode bounded records transactionally without changing numerical defaults or evaluating expressions. */
+number_t number_storage_decode(const string_t *text)
+{
+    return storage_decode(text, true, true);
 }

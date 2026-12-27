@@ -10,7 +10,6 @@
  */
 #include <stdlib.h>
 #include <string.h>
-#include <mpfr.h>
 
 #include "computation-t.h"
 #include "file-t.h"
@@ -328,8 +327,6 @@ static void calc_job_worker(GTask *task, gpointer source, gpointer data, GCancel
     job->work = calc_clone(job->window->calculator);
     job->ok = job->work && computation_run(job->window->control, calc_job_execute, job) &&
               computation_complete(job->window->control);
-    /* MPFR's thread caches otherwise outlive the numerical work and are lost when GTK retires a worker. */
-    mpfr_free_cache2(MPFR_FREE_LOCAL_CACHE);
     g_task_return_boolean(task, job->ok);
 }
 

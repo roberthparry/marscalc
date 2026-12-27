@@ -10,7 +10,7 @@
 #include "number-t.h"
 #include "qfloat-t.h"
 #define MARS_SHARED_NUMBER_INTERNAL_ACCESS
-#include "internal/number_internal.h"
+#include "number_internal.h"
 
 static qfloat_t polynomial(unsigned long degree, qfloat_t x, unsigned family)
 {

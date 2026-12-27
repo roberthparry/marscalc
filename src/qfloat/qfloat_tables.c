@@ -2,8 +2,8 @@
  * @file qfloat_tables.c
  * @brief Double-double mathematical constants and approximation tables.
  *
- * Keeps public constant pairs and internal coefficient arrays together as immutable numerical data. The original
- * high and low components, table order and element counts are retained. Arithmetic and special-function
+ * Keeps public constant pairs and internal coefficient arrays together as immutable numerical data.
+ * Mathematical constants retain their high-precision low components. Arithmetic and special-function
  * implementations consume these definitions through their existing public or private declarations.
  */
 
@@ -94,8 +94,9 @@ const qfloat_t QF_SQRT_2PI = {2.5066282746310007, -1.8328579980459169e-16};
 const qfloat_t QF_SQRT2 = {1.4142135623730951, -9.6672933134529704e-17};
 const qfloat_t QF_SQRT2_OVER_TWO = {0.70710678118654757, -4.8336466567264851e-17};
 const qfloat_t QF_SQRT3_OVER_TWO = {0.8660254037844386, 5.0175421109034515e-17};
-const qfloat_t QF_PI_SQUARED = {9.869604401089358, 2.4674011002723397e-16};
-const qfloat_t QF_2PI_CUBED = {62.01255336059964, 8.3283893970576566e-16};
+/* Independently split from 512- and 768-bit MPFR values by generate_qcomplex_polygamma --reflection-constants. */
+const qfloat_t QF_PI_SQUARED = {0x1.3bd3cc9be45dep+3, 0x1.692b71366cc04p-51};
+const qfloat_t QF_2PI_CUBED = {0x1.f019b59389d7cp+5, 0x1.e019558e5380dp-51};
 const qfloat_t QF_SQRT_PI_OVER_TWO = {0.88622692545275805, -3.8332932499129024e-17};
 const qfloat_t QF_NEG_TWO_OVER_SQRT_PI = {-1.1283791670955126, -1.5335459613165487e-17};
 const qfloat_t QF_ONE_AND_HALF = {1.5, 0.0};

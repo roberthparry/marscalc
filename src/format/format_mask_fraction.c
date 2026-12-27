@@ -2,15 +2,16 @@
  * @file format_mask_fraction.c
  * @brief Exact continued-fraction rendering for numerical format masks.
  *
- * Uses GMP integers for convergents, denominator bounds, rounding and error comparisons. Decimal coefficients
- * become exact rationals; number adapters can pass existing rationals without a decimal round trip. Mixed and
- * improper masks retain their padding, fixed-denominator, scaling and section conventions. No number-module
- * state or calculator presentation policy is used. All scratch belongs to the current synchronous call.
+ * Native integer and rational arithmetic supplies convergents, denominator bounds, rounding and exact error
+ * comparisons. Mixed and improper masks retain padding, fixed denominators, scaling and section conventions.
+ * Every temporary belongs to this synchronous call; mathematical values and precision defaults are unchanged.
  */
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "format-t.h"
+#include "number-t.h"
 #define MARS_SHARED_FORMAT_RATIONAL_INTERNAL_ACCESS
 #include "format_rational_internal.h"
 #define MARS_FORMAT_INTERNAL_ACCESS
@@ -18,7 +19,7 @@
 #define MARS_FORMAT_INTERNAL_ACCESS
 #include "format_mask_internal.h"
 
-/* Inspect the bounded compiled section list without exposing its representation to numerical adapters. */
+/* Inspect the bounded compiled section list without exporting its representation. */
 bool fmt_mask_has_fraction(const fmt_options_t *options)
 {
     if (options && options->mask)
@@ -28,90 +29,86 @@ bool fmt_mask_has_fraction(const fmt_options_t *options)
     return false;
 }
 
-void fmt_mask_decimal_ratio(mpq_ptr value, const char *digits, int point)
+/* Capture a decimal coefficient as an exact rational, independently of working precision. */
+number_t fmt_mask_decimal_ratio(const char *digits, int point)
 {
-    mpz_set_str(mpq_numref(value), digits, 10);
-    mpz_set_ui(mpq_denref(value), 1);
+    number_t coefficient = num_create_from_string(digits);
     long scale = (long)point - (long)strlen(digits);
-    mpz_t power;
-    mpz_init(power);
-    mpz_ui_pow_ui(power, 10, (unsigned long)(scale < 0 ? -scale : scale));
-    if (scale < 0)
-        mpz_set(mpq_denref(value), power);
-    else
-        mpz_mul(mpq_numref(value), mpq_numref(value), power);
-    mpq_canonicalize(value);
-    mpz_clear(power);
-}
-
-int fmt_mask_ratio_compare(mpq_srcptr value, const fmt_mask_section_t *section)
-{
-    mpq_t threshold;
-    mpq_init(threshold);
-    fmt_mask_decimal_ratio(threshold, section->threshold, section->threshold_point);
-    if (section->threshold_negative)
-        mpq_neg(threshold, threshold);
-    int result = mpq_cmp(value, threshold);
-    mpq_clear(threshold);
+    if (scale < INT_MIN || scale > INT_MAX) {
+        num_destroy(&coefficient);
+        return (number_t){0};
+    }
+    number_t power = num_pow_int(NUM_TEN, (int)scale);
+    number_t result = num_mul(coefficient, power);
+    num_destroy(&coefficient);
+    num_destroy(&power);
     return result;
 }
 
-static void fx_best_fraction(mpq_srcptr value, mpz_srcptr limit, mpz_ptr top, mpz_ptr bottom)
+int fmt_mask_ratio_compare(number_t value, const fmt_mask_section_t *section)
 {
-    mpz_t n, d, a, remainder, p0, q0, p1, q1, p2, q2, k, left, right;
-    mpz_inits(n, d, a, remainder, p0, q0, p1, q1, p2, q2, k, left, right, NULL);
-    mpz_set(n, mpq_numref(value));
-    mpz_set(d, mpq_denref(value));
-    mpz_set_ui(q0, 1);
-    mpz_set_ui(p1, 1);
-    /* Euclidean division terminates exactly; the denominator bound stops earlier for an approximation. */
-    while (mpz_sgn(d)) {
-        mpz_fdiv_qr(a, remainder, n, d);
-        mpz_mul(q2, a, q1);
-        mpz_add(q2, q2, q0);
-        if (mpz_cmp(q2, limit) > 0)
-            break;
-        mpz_mul(p2, a, p1);
-        mpz_add(p2, p2, p0);
-        mpz_swap(p0, p1);
-        mpz_swap(p1, p2);
-        mpz_swap(q0, q1);
-        mpz_swap(q1, q2);
-        mpz_swap(n, d);
-        mpz_swap(d, remainder);
-    }
-    if (mpz_sgn(d)) {
-        mpz_sub(k, limit, q0);
-        mpz_fdiv_q(k, k, q1);
-        mpz_mul(p2, k, p1);
-        mpz_add(p2, p2, p0);
-        mpz_mul(q2, k, q1);
-        mpz_add(q2, q2, q0);
-        /* Compare absolute errors by exact cross multiplication; retain the convergent on a tie. */
-        mpz_mul(left, p2, mpq_denref(value));
-        mpz_submul(left, mpq_numref(value), q2);
-        mpz_abs(left, left);
-        mpz_mul(left, left, q1);
-        mpz_mul(right, p1, mpq_denref(value));
-        mpz_submul(right, mpq_numref(value), q1);
-        mpz_abs(right, right);
-        mpz_mul(right, right, q2);
-        if (mpz_sgn(q2) && mpz_cmp(left, right) < 0) {
-            mpz_set(p1, p2);
-            mpz_set(q1, q2);
-        }
-    }
-    mpz_set(top, p1);
-    mpz_set(bottom, q1);
-    mpz_clears(n, d, a, remainder, p0, q0, p1, q1, p2, q2, k, left, right, NULL);
+    NUM_SCOPE(scope);
+    number_t threshold = fmt_mask_decimal_ratio(section->threshold, section->threshold_point);
+    if (section->threshold_negative)
+        threshold = num_neg(threshold);
+    return num_cmp(value, threshold);
 }
 
-static bool fx_fraction_digits(string_t *out, mpz_srcptr value, const fmt_mask_t *plan, size_t first, size_t end)
+static bool fx_best_fraction(number_t value, number_t limit, number_t *top, number_t *bottom)
 {
-    char *digits = malloc(mpz_sizeinbase(value, 10) + 2u);
+    NUM_SCOPE(scope);
+    number_t n = {0}, d = {0};
+    if (!num_get_fraction_parts(value, &n, &d))
+        return false;
+    number_t p0 = NUM_ZERO, q0 = NUM_ONE, p1 = NUM_ONE, q1 = NUM_ZERO;
+    while (!num_is_zero(d)) {
+        number_t a = {0}, remainder = {0};
+        if (num_divmod_round(n, d, NUMBER_FLOOR, &a, &remainder))
+            return false;
+        number_t q2 = num_add(num_mul(a, q1), q0);
+        if (!num_is_valid(q2))
+            return false;
+        if (num_gt(q2, limit))
+            break;
+        number_t p2 = num_add(num_mul(a, p1), p0);
+        if (!num_is_valid(p2))
+            return false;
+        p0 = p1; p1 = p2;
+        q0 = q1; q1 = q2;
+        n = d; d = remainder;
+    }
+    if (!num_is_zero(d)) {
+        number_t k = num_floor(num_div(num_sub(limit, q0), q1));
+        number_t p2 = num_add(num_mul(k, p1), p0), q2 = num_add(num_mul(k, q1), q0);
+        number_t original_n = {0}, original_d = {0};
+        if (!num_get_fraction_parts(value, &original_n, &original_d))
+            return false;
+        number_t left = num_mul(num_abs(num_sub(num_mul(p2, original_d), num_mul(original_n, q2))), q1);
+        number_t right = num_mul(num_abs(num_sub(num_mul(p1, original_d), num_mul(original_n, q1))), q2);
+        if (!num_is_valid(left) || !num_is_valid(right))
+            return false;
+        if (!num_is_zero(q2) && num_lt(left, right)) {
+            p1 = p2;
+            q1 = q2;
+        }
+    }
+    if (!num_is_valid(p1) || !num_is_valid(q1))
+        return false;
+    *top = num_scope_detach(num_clone(p1));
+    *bottom = num_scope_detach(num_clone(q1));
+    if (!num_is_valid(*top) || !num_is_valid(*bottom)) {
+        num_destroy(top);
+        num_destroy(bottom);
+        return false;
+    }
+    return true;
+}
+
+static bool fx_fraction_digits(string_t *out, number_t value, const fmt_mask_t *plan, size_t first, size_t end)
+{
+    char *digits = num_to_c_string(value);
     if (!digits)
         return false;
-    mpz_get_str(digits, 10, value);
     size_t count = strlen(digits), slots = end - first;
     bool ok = true;
     for (size_t i = count; ok && i < slots; ++i) {
@@ -125,8 +122,8 @@ static bool fx_fraction_digits(string_t *out, mpz_srcptr value, const fmt_mask_t
 }
 
 static bool fx_fraction_render(string_t *out, const fmt_mask_t *plan, const fmt_mask_section_t *section,
-                               size_t first, size_t last, unsigned slots, mpz_srcptr whole, mpz_srcptr top,
-                               mpz_srcptr bottom, fmt_mask_fill_t *fill)
+                               size_t first, size_t last, unsigned slots, number_t whole, number_t top,
+                               number_t bottom, fmt_mask_fill_t *fill)
 {
     size_t slash = section->slash, end = section->first + section->count;
     for (size_t i = section->first; i < end; ++i) {
@@ -135,27 +132,26 @@ static bool fx_fraction_render(string_t *out, const fmt_mask_t *plan, const fmt_
             bool mandatory = false;
             for (size_t j = first; j < slash; ++j)
                 mandatory |= (plan->tokens[j].flags & FX_REQUIRED) != 0;
-            if (!mpz_sgn(top) && !mandatory) {
+            if (num_is_zero(top) && !mandatory) {
                 for (size_t j = first; j < last; ++j) {
                     const fmt_mask_token_t *part = &plan->tokens[j];
                     if ((part->kind != FX_DIGIT || (part->flags & (FX_REQUIRED | FX_RESERVED))) &&
                         string_append_char(out, ' ') != 0)
                         return false;
                 }
-            } else {
-                if (!fx_fraction_digits(out, top, plan, first, slash) || string_append_char(out, '/') != 0 ||
-                    !fx_fraction_digits(out, bottom, plan, slash + 1u, slots ? last : slash + 1u))
-                    return false;
+            } else if (!fx_fraction_digits(out, top, plan, first, slash) || string_append_char(out, '/') != 0 ||
+                       !fx_fraction_digits(out, bottom, plan, slash + 1u, slots ? last : slash + 1u)) {
+                return false;
             }
             i = last - 1u;
         } else if (token->kind == FX_DIGIT) {
-            size_t next = i + 1u;
-            while (next < first && plan->tokens[next].kind == FX_DIGIT)
-                ++next;
-            if ((mpz_sgn(whole) || (token->flags & FX_REQUIRED)) &&
-                !fx_fraction_digits(out, whole, plan, i, next))
+            size_t whole_end = i;
+            while (whole_end < first && plan->tokens[whole_end].kind == FX_DIGIT)
+                ++whole_end;
+            if ((!num_is_zero(whole) || (token->flags & FX_REQUIRED)) &&
+                !fx_fraction_digits(out, whole, plan, i, whole_end))
                 return false;
-            i = next - 1u;
+            i = whole_end - 1u;
         } else if (!fmt_mask_literal(out, plan, token, fill)) {
             return false;
         }
@@ -164,8 +160,9 @@ static bool fx_fraction_render(string_t *out, const fmt_mask_t *plan, const fmt_
 }
 
 bool fmt_mask_fraction(string_t *out, const fmt_mask_t *plan, const fmt_mask_section_t *section,
-                       mpq_srcptr value, fmt_error_t *error, fmt_mask_fill_t *fill)
+                       number_t value, fmt_error_t *error, fmt_mask_fill_t *fill)
 {
+    NUM_SCOPE(scope);
     size_t slash = section->slash, end = section->first + section->count;
     size_t first = slash, last = slash + 1u;
     while (first > section->first && plan->tokens[first - 1u].kind == FX_DIGIT)
@@ -178,75 +175,64 @@ bool fmt_mask_fraction(string_t *out, const fmt_mask_t *plan, const fmt_mask_sec
             break;
         fixed |= ch >= '1' && ch <= '9';
     }
-    mpq_t fraction;
-    mpq_init(fraction);
-    mpq_set(fraction, value);
-    mpz_t whole, top, bottom, limit, power, remainder;
-    mpz_inits(whole, top, bottom, limit, power, remainder, NULL);
+    number_t whole = NUM_ZERO, top = {0}, bottom = NUM_ZERO;
     unsigned slots = 0;
     while (last < end) {
         const fmt_mask_token_t *token = &plan->tokens[last];
         char ch = plan->code[token->start];
-        if (token->kind == FX_DIGIT && !fixed) {
+        if (token->kind == FX_DIGIT && !fixed)
             ++slots;
-        } else if ((token->kind == FX_LITERAL || token->kind == FX_DIGIT) && ch >= '0' && ch <= '9') {
-            mpz_mul_ui(bottom, bottom, 10);
-            mpz_add_ui(bottom, bottom, (unsigned)(ch - '0'));
-        } else {
+        else if ((token->kind == FX_LITERAL || token->kind == FX_DIGIT) && ch >= '0' && ch <= '9')
+            bottom = num_add_long(num_mul_long(bottom, 10), ch - '0');
+        else
             break;
-        }
         ++last;
     }
-    bool ok = first < slash && last > slash + 1u && last - slash - 1u <= 10000u &&
-              (slots || (fixed && mpz_sgn(bottom) > 0));
-    if (!ok) {
+    if (!(first < slash && last > slash + 1u && last - slash - 1u <= 10000u &&
+          (slots || (fixed && num_sign(bottom) > 0)))) {
         fmt_error_set(error, FMT_ERROR_RANGE, SIZE_MAX, SIZE_MAX,
                       "fractions require numerator and one through 10000 denominator places");
-        goto done;
+        return false;
     }
     for (size_t i = section->first; i < first; ++i)
         mixed |= plan->tokens[i].kind == FX_DIGIT;
-    int shift = section->shift;
-    mpz_ui_pow_ui(power, 10, (unsigned long)(shift < 0 ? -shift : shift));
-    mpz_mul(shift < 0 ? mpq_denref(fraction) : mpq_numref(fraction),
-            shift < 0 ? mpq_denref(fraction) : mpq_numref(fraction), power);
-    mpq_canonicalize(fraction);
+    number_t fraction = num_mul(value, num_pow_int(NUM_TEN, section->shift));
     if (mixed) {
-        mpz_fdiv_qr(whole, remainder, mpq_numref(fraction), mpq_denref(fraction));
-        mpz_set(mpq_numref(fraction), remainder);
-        mpq_canonicalize(fraction);
+        whole = num_floor(fraction);
+        fraction = num_sub(fraction, whole);
     }
     if (fixed) {
-        mpz_mul(top, mpq_numref(fraction), bottom);
-        mpz_fdiv_qr(top, remainder, top, mpq_denref(fraction));
-        mpz_mul_2exp(remainder, remainder, 1);
-        if (mpz_cmp(remainder, mpq_denref(fraction)) >= 0)
-            mpz_add_ui(top, top, 1);
+        top = num_floor(num_add(num_mul(fraction, bottom), NUM_HALF));
     } else {
-        mpz_ui_pow_ui(limit, 10, slots);
-        mpz_sub_ui(limit, limit, 1);
-        fx_best_fraction(fraction, limit, top, bottom);
+        number_t limit = num_sub(num_pow_int(NUM_TEN, (int)slots), NUM_ONE);
+        if (!fx_best_fraction(fraction, limit, &top, &bottom))
+            return false;
     }
-    if (mixed && mpz_cmp(top, bottom) >= 0) {
-        mpz_fdiv_qr(power, top, top, bottom);
-        mpz_add(whole, whole, power);
+    if (mixed && num_ge(top, bottom)) {
+        number_t quotient = {0}, remainder = {0};
+        if (num_divmod_round(top, bottom, NUMBER_FLOOR, &quotient, &remainder)) {
+            if (!fixed) { num_destroy(&top); num_destroy(&bottom); }
+            return false;
+        }
+        whole = num_add(whole, quotient);
+        if (!fixed)
+            num_destroy(&top);
+        top = fixed ? remainder : num_scope_detach(remainder);
     }
-    ok = fx_fraction_render(out, plan, section, first, last, slots, whole, top, bottom, fill);
+    bool ok = num_is_valid(fraction) && num_is_valid(whole) && num_is_valid(top) && num_is_valid(bottom) &&
+              fx_fraction_render(out, plan, section, first, last, slots, whole, top, bottom, fill);
+    if (!fixed) { num_destroy(&top); num_destroy(&bottom); }
     if (!ok)
         fmt_error_set(error, FMT_ERROR_MEMORY, SIZE_MAX, SIZE_MAX, "cannot allocate fraction output");
-done:
-    mpz_clears(whole, top, bottom, limit, power, remainder, NULL);
-    mpq_clear(fraction);
     return ok;
 }
 
 bool fmt_mask_fraction_stable(const fmt_mask_t *plan, const fmt_mask_section_t *section,
                               const char *first_digits, int first_point, const char *last_digits, int last_point)
 {
-    mpq_t first, last;
-    mpq_inits(first, last, NULL);
-    fmt_mask_decimal_ratio(first, first_digits, first_point);
-    fmt_mask_decimal_ratio(last, last_digits, last_point);
+    NUM_SCOPE(scope);
+    number_t first = fmt_mask_decimal_ratio(first_digits, first_point);
+    number_t last = fmt_mask_decimal_ratio(last_digits, last_point);
     string_t *a = string_new(), *b = string_new();
     fmt_mask_fill_t fill_a = {0}, fill_b = {0};
     bool stable = a && b && fmt_mask_fraction(a, plan, section, first, NULL, &fill_a) &&
@@ -254,18 +240,24 @@ bool fmt_mask_fraction_stable(const fmt_mask_t *plan, const fmt_mask_section_t *
                   !strcmp(string_c_str(a), string_c_str(b));
     string_free(a);
     string_free(b);
-    mpq_clears(first, last, NULL);
     return stable;
 }
 
-/* Preserve the caller's canonical rational throughout mask selection and fraction rendering. */
-string_t *fmt_mask_rational(const fmt_options_t *options, mpq_srcptr value, fmt_error_t *error)
+/* Keep exact ratios throughout section selection and fraction rendering. */
+string_t *fmt_mask_rational(const fmt_options_t *options, number_t value, fmt_error_t *error)
 {
-    if (!options || !options->mask || !value || mpz_sgn(mpq_denref(value)) <= 0) {
+    NUM_SCOPE(scope);
+    number_t n = {0}, d = {0};
+    if (!options || !options->mask || !num_is_finite(value) || !num_is_real(value) ||
+        !num_get_fraction_parts(value, &n, &d)) {
         fmt_error_set(error, FMT_ERROR_ARGUMENT, SIZE_MAX, SIZE_MAX, "mask requires a canonical rational input");
         return NULL;
     }
-    long point = (long)mpz_sizeinbase(mpq_numref(value), 10) - (long)mpz_sizeinbase(mpq_denref(value), 10) + 1;
+    number_t magnitude = num_abs(n);
+    char *a = num_to_c_string(magnitude), *b = num_to_c_string(d);
+    if (!a || !b) { free(a); free(b); return NULL; }
+    long point = (long)strlen(a) - (long)strlen(b) + 1;
+    free(a); free(b);
     size_t budget = fmt_mask_precision(options);
     if (!budget) {
         if (error) *error = *fmt_last_error();
@@ -276,54 +268,55 @@ string_t *fmt_mask_rational(const fmt_options_t *options, mpq_srcptr value, fmt_
         fmt_error_set(error, FMT_ERROR_RANGE, SIZE_MAX, SIZE_MAX, "rational coefficient exceeds the supported range");
         return NULL;
     }
-    mpz_t scaled, quotient, remainder;
-    mpz_inits(scaled, quotient, remainder, NULL);
-    mpz_ui_pow_ui(scaled, 10, (unsigned long)places);
-    mpz_mul(scaled, scaled, mpq_numref(value));
-    mpz_abs(scaled, scaled);
-    mpz_tdiv_qr(quotient, remainder, scaled, mpq_denref(value));
-    char *digits = malloc(mpz_sizeinbase(quotient, 10) + 4u);
-    string_t *out = NULL;
-    if (digits) {
-        mpz_get_str(digits, 10, quotient);
-        size_t length = strlen(digits);
-        int decimal_point = (int)length - (int)places;
-        if (mpz_sgn(remainder)) {
-            digits[length] = '1';
-            digits[length + 1u] = '\0';
-        }
-        out = fmt_mask_decimal_value(options, digits, decimal_point, mpq_sgn(value) < 0, value, error);
-    } else {
-        fmt_error_set(error, FMT_ERROR_MEMORY, SIZE_MAX, SIZE_MAX, "cannot allocate rational coefficient");
-    }
+    number_t scaled = num_mul(num_pow_int(NUM_TEN, (int)places), magnitude), quotient = {0}, remainder = {0};
+    if (num_divmod_round(scaled, d, NUMBER_TRUNCATE, &quotient, &remainder))
+        return NULL;
+    char *digits = num_to_c_string(quotient);
+    string_t *coefficient = digits ? string_new_with(digits) : NULL;
     free(digits);
-    mpz_clears(scaled, quotient, remainder, NULL);
+    if (!coefficient)
+        return NULL;
+    int decimal_point = (int)string_byte_length(coefficient) - (int)places;
+    bool ok = num_is_zero(remainder) || !string_append_char(coefficient, '1');
+    string_t *out = ok ? fmt_mask_decimal_value(options, string_c_str(coefficient), decimal_point,
+                                                num_sign(value) < 0, &value, error) : NULL;
+    string_free(coefficient);
     return out;
 }
 
-/* Preserve external numerical adapters' exact ratios without parsing a decimal approximation. */
+static number_t fx_import_words(const uint64_t *words, size_t count, bool negative)
+{
+    if (count > SIZE_MAX / 8)
+        return (number_t){0};
+    size_t bytes = count * 8;
+    unsigned char *wire = malloc(bytes ? bytes : 1);
+    if (!wire)
+        return (number_t){0};
+    for (size_t i = 0; i < bytes; ++i)
+        wire[bytes - i - 1] = (unsigned char)(words[i / 8] >> ((i % 8) * 8));
+    number_t value = num_create_from_bytes(wire, bytes, negative);
+    free(wire);
+    return value;
+}
+
+/* Capture borrowed magnitude words without introducing an external numerical dependency. */
 string_t *fmt_mask_ratio_words(const fmt_options_t *options, const uint64_t *numerator, size_t numerator_count,
                                const uint64_t *denominator, size_t denominator_count, bool negative,
                                fmt_error_t *error)
 {
+    NUM_SCOPE(scope);
     if (!options || !options->mask || (!numerator && numerator_count) || !denominator || !denominator_count ||
         numerator_count > SIZE_MAX / sizeof(*numerator) || denominator_count > SIZE_MAX / sizeof(*denominator)) {
         fmt_error_set(error, FMT_ERROR_ARGUMENT, SIZE_MAX, SIZE_MAX, "mask requires readable integer ratio words");
         return NULL;
     }
-    mpq_t value;
-    mpq_init(value);
-    mpz_import(mpq_numref(value), numerator_count, -1, sizeof(*numerator), 0, 0, numerator);
-    mpz_import(mpq_denref(value), denominator_count, -1, sizeof(*denominator), 0, 0, denominator);
-    string_t *result = NULL;
-    if (!mpz_sgn(mpq_denref(value)))
+    number_t n = fx_import_words(numerator, numerator_count, negative);
+    number_t d = fx_import_words(denominator, denominator_count, false);
+    if (!num_is_valid(n) || !num_is_valid(d) || num_is_zero(d)) {
         fmt_error_set(error, FMT_ERROR_ARGUMENT, SIZE_MAX, SIZE_MAX, "mask ratio denominator must be non-zero");
-    else {
-        if (negative)
-            mpq_neg(value, value);
-        mpq_canonicalize(value);
-        result = fmt_mask_rational(options, value, error);
+        return NULL;
     }
-    mpq_clear(value);
-    return result;
+    if (num_is_zero(n))
+        return fmt_mask_decimal(options, "0", 1, negative, error);
+    return fmt_mask_rational(options, num_div(n, d), error);
 }

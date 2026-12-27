@@ -14,9 +14,8 @@
 #error "Private header requires MARS_FORMAT_INTERNAL_ACCESS."
 #endif
 
-#include <gmp.h>
-
 #include "format-t.h"
+#include "number-t.h"
 
 /**
  * @brief Resolve an opaque named colour using the generated minimal perfect-hash dictionary.
@@ -253,12 +252,12 @@ typedef struct {
 
 /**
  * @brief Convert an unsigned decimal coefficient to a canonical exact rational.
- * @param[out] value Initialised GMP rational, replaced on success.
  * @param digits Validated non-empty unsigned decimal coefficient.
  * @param point Decimal point position relative to its first digit.
- * @return Nothing. Borrows the coefficient, retains nothing and uses local GMP scratch; reentrant.
+ * @return Owned exact value released with num_destroy(), or invalid on range or allocation failure.
+ * Inputs are borrowed and unchanged; independent calls are reentrant.
  */
-void fmt_mask_decimal_ratio(mpq_ptr value, const char *digits, int point);
+number_t fmt_mask_decimal_ratio(const char *digits, int point);
 
 /**
  * @brief Render coefficient-based sections, optionally preserving an exact rational input.
@@ -272,7 +271,7 @@ void fmt_mask_decimal_ratio(mpq_ptr value, const char *digits, int point);
  * Scratch is local, no arguments are retained and independent calls are reentrant.
  */
 string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digits, int point, bool negative,
-                                mpq_srcptr exact, fmt_error_t *error);
+                                const number_t *exact, fmt_error_t *error);
 
 /**
  * @brief Compare an exact rational with a compiled section's decimal threshold.
@@ -280,7 +279,7 @@ string_t *fmt_mask_decimal_value(const fmt_options_t *options, const char *digit
  * @param section Borrowed section with a valid threshold coefficient and sign.
  * @return Negative, zero or positive according to value versus threshold. Local scratch is released; reentrant.
  */
-int fmt_mask_ratio_compare(mpq_srcptr value, const fmt_mask_section_t *section);
+int fmt_mask_ratio_compare(number_t value, const fmt_mask_section_t *section);
 
 /**
  * @brief Append a fraction using exact continued fractions and arbitrary-sized integers.
@@ -294,7 +293,7 @@ int fmt_mask_ratio_compare(mpq_srcptr value, const fmt_mask_section_t *section);
  * Scratch is local, no inputs are retained and independent calls are reentrant.
  */
 bool fmt_mask_fraction(string_t *out, const fmt_mask_t *plan, const fmt_mask_section_t *section,
-                       mpq_srcptr value, fmt_error_t *error, fmt_mask_fill_t *fill);
+                       number_t value, fmt_error_t *error, fmt_mask_fill_t *fill);
 
 /**
  * @brief Check that an exact decimal interval gives identical fraction output in one section.

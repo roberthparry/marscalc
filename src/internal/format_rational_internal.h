@@ -2,7 +2,7 @@
  * @file format_rational_internal.h
  * @brief Controlled exact-rational bridge from numerical adapters to compiled format masks.
  *
- * Numerical adapters pass borrowed GMP values without decimal conversion or access to the formatter's private
+ * Numerical adapters pass borrowed exact values without decimal conversion or access to the formatter's private
  * representation. Ordinary callers use format-t.h and FMT(); this interface owns no numerical state.
  */
 #ifndef MARS_SHARED_FORMAT_RATIONAL_INTERNAL_H
@@ -12,9 +12,8 @@
 #error "Controlled facade requires MARS_SHARED_FORMAT_RATIONAL_INTERNAL_ACCESS."
 #endif
 
-#include <gmp.h>
-
 #include "format-t.h"
+#include "number-t.h"
 
 /**
  * @brief Identify masks containing a numerical fraction section.
@@ -32,6 +31,6 @@ bool fmt_mask_has_fraction(const fmt_options_t *options);
  * @return Owned text released with string_free(), or NULL for invalid input, unsupported range or allocation
  * failure. Scratch is local and released before returning; independent calls are reentrant.
  */
-string_t *fmt_mask_rational(const fmt_options_t *options, mpq_srcptr value, fmt_error_t *error);
+string_t *fmt_mask_rational(const fmt_options_t *options, number_t value, fmt_error_t *error);
 
 #endif
