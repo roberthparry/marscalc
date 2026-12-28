@@ -7,6 +7,7 @@
  * The Laplace integral gives |c_n(a)|<=a^(-n-1), so 32 terms enclose half-unit neighbourhoods
  * around centres 8..16. Immutable rows are directly indexed and installed atomically. Only final
  * bounded work owners escape; no public numerical intermediate or source mutation is used.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <float.h>
@@ -28,6 +29,15 @@ typedef struct {
 } mills_row_t;
 
 static mills_row_t *mills_rows[17];
+
+/* Published fixed-radix rows have no subordinate owners and live until final module teardown. */
+static void __attribute__((destructor(101))) shutdown_rows(void)
+{
+    for (size_t i = 0; i < sizeof mills_rows / sizeof *mills_rows; ++i) {
+        free(mills_rows[i]);
+        mills_rows[i] = NULL;
+    }
+}
 
 static __int128 larger(__int128 a, __int128 b)
 {

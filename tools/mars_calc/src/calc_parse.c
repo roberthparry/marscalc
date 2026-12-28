@@ -3,7 +3,7 @@
  * @brief Bounded numeric Pratt parser for desktop calculator input.
  *
  * Evaluates precedence, right-associative powers, exact fractions, mixed numbers, unary signs, postfix percentages,
- * implicit multiplication and numeric calls directly through libmarscalc. There are no symbolic nodes, variable bindings or
+ * implicit multiplication and numeric calls directly through libmarsnum. There are no symbolic nodes, variable bindings or
  * matrix dependencies. Input length, nesting and token count are bounded; failures release temporary values.
  */
 #include <ctype.h>

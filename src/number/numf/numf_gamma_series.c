@@ -6,6 +6,7 @@
  * is rounded from fresh wider work, detached from its temporary workspace and kept alive for every
  * existing borrower. The bounded series consumers use orders two through 128; their original
  * arguments and truncation policy remain the responsibility of the owning complex family.
+ * Module shutdown releases the complete predecessor chains once normal borrowing has ended.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -25,6 +26,21 @@ typedef struct _gamma_series_generation_t {
 
 static pthread_mutex_t coefficient_lock = PTHREAD_MUTEX_INITIALIZER;
 static gamma_series_generation_t *coefficients[NUMF_LOGGAMMA_SERIES_MAX_ORDER + 1];
+
+/* Keep all borrowed generations during use, then release their independent owners at final shutdown. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (size_t i = 0; i < sizeof coefficients / sizeof *coefficients; ++i) {
+        gamma_series_generation_t *generation = coefficients[i];
+        coefficients[i] = NULL;
+        while (generation) {
+            gamma_series_generation_t *previous = generation->previous;
+            numf_free(generation->value);
+            free(generation);
+            generation = previous;
+        }
+    }
+}
 
 static numf_t *coefficient_construct(unsigned order, size_t precision)
 {

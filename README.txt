@@ -6,7 +6,7 @@ arithmetic, adjustable precision, saved sessions, Undo/Redo and offline Help.
 
 Numerical foundations
 
-The embedded libmarscalc support library provides MARS's own exact integers,
+The embedded libmarsnum numerical runtime provides MARS's own exact integers,
 rational fractions and multiprecision real and complex arithmetic. It does not
 link against GNU GMP, MPFR or MPC. Those libraries remain independent numerical
 references for developer verification and benchmarks in the full MARS repository.

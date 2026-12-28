@@ -11,6 +11,8 @@
 
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_tutorial_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_help_topics_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
@@ -258,7 +260,7 @@ static GtkWidget *calc_sequence_view_new(const calc_tutorial_t *lesson, size_t i
         gtk_widget_set_name(selector, "marscalc-sequence-input-source");
         gtk_switch_set_active(GTK_SWITCH(selector), true);
         gtk_widget_set_valign(selector, GTK_ALIGN_CENTER);
-        gtk_widget_set_tooltip_text(selector, "Off: physical keyboard; on: calculator keypad. Restarts this example.");
+        calc_header_tooltip(selector, "Off: physical keyboard; on: calculator keypad. Restarts this example.");
         gtk_accessible_update_property(GTK_ACCESSIBLE(selector), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                        "Use calculator keypad instead of physical keyboard", -1);
         gtk_box_append(GTK_BOX(choice), gtk_label_new("Keyboard"));
@@ -288,8 +290,8 @@ static GtkWidget *calc_sequence_view_new(const calc_tutorial_t *lesson, size_t i
     g_object_unref(button_widths);
     gtk_widget_set_cursor_from_name(view->previous, "pointer");
     gtk_widget_set_cursor_from_name(view->next, "pointer");
-    gtk_widget_set_tooltip_text(view->previous, "Go back one illustrated key press");
-    gtk_widget_set_tooltip_text(view->next, "Advance the illustrated calculation by one key press");
+    calc_header_tooltip(view->previous, "Go back one illustrated key press");
+    calc_header_tooltip(view->next, "Advance the illustrated calculation by one key press");
     gtk_widget_set_name(view->previous, "marscalc-sequence-previous");
     gtk_widget_set_name(view->next, "marscalc-sequence-next");
     g_signal_connect_object(view->previous, "clicked", G_CALLBACK(calc_sequence_previous), box, 0);
@@ -390,7 +392,7 @@ static gboolean calc_sequence_pin_update(gpointer data)
         GtkWidget *formula = active->lesson ? calc_sequence_algebra(active->lesson) :
             calc_help_practice_algebra_new(active->practice_index, active->degrees);
         gtk_box_append(GTK_BOX(pin->pinned), formula);
-        gtk_widget_set_tooltip_text(pin->pinned, active->lesson ? active->lesson->algebra : active->practice->algebra);
+        calc_header_tooltip(pin->pinned, active->lesson ? active->lesson->algebra : active->practice->algebra);
         pin->current = identity;
         gtk_widget_set_size_request(pin->pinned, -1, -1);
     }

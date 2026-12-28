@@ -3,7 +3,7 @@
  * @brief Typed execution for the calculator's complete numerical function catalogue.
  *
  * Dispatch uses a fixed array of typed call adapters rather than a growing switch or incompatible callback casts.
- * Metadata and name hashing live in generated calc_catalog.c. All mathematics delegates to libmarscalc.
+ * Metadata and name hashing live in generated calc_catalog.c. All mathematics delegates to libmarsnum.
  * Temporary approximate arguments adopt the selected working precision before execution; stored operands and
  * exact integers/fractions are borrowed unchanged. Oversized integer results use the slider's maximum floating
  * precision, or a higher custom precision. The controller's forward replay list reuses this dispatcher when

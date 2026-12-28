@@ -7,6 +7,7 @@
  * minimum width/height ratio. Additions go left and above, keeping Enter at the bottom right. A small
  * hysteresis prevents repeated orientation changes near a resize boundary.
  * This native planner has no GTK, persistence or mathematical dependencies.
+ * Phone geometry also preserves the permanent keypad while moving its numeric block beside the scientific controls.
  */
 #include <stdint.h>
 
@@ -74,4 +75,70 @@ calc_keypad_plan_t calc_keypad_plan(unsigned width, unsigned height, calc_keypad
             return previous;
     }
     return best;
+}
+
+/* The measured key minimum determines whether all twelve phone columns fit. */
+unsigned calc_keypad_phone_columns(unsigned width, unsigned minimum_key_width)
+{
+    uint64_t required = (uint64_t)minimum_key_width * CALC_PHONE_KEYPAD_COLUMNS +
+                        (CALC_PHONE_KEYPAD_COLUMNS - 1) * CALC_PHONE_KEYPAD_GAP;
+    return minimum_key_width && width >= required ? CALC_PHONE_KEYPAD_COLUMNS : CALC_KEYPAD_COLUMNS;
+}
+
+/* Reflow the permanent cells, keeping digits and their neighbouring arithmetic keys in four-row blocks. */
+bool calc_keypad_phone_landscape_cell(unsigned column, unsigned row, calc_keypad_cell_t *cell)
+{
+    static const calc_keypad_cell_t cells[] = {
+        [ 0] = { 0, 0},
+        [ 1] = { 1, 0},
+        [ 2] = { 2, 0},
+        [ 3] = { 3, 0},
+        [ 4] = { 4, 0},
+        [ 5] = { 5, 0},
+        [ 6] = { 0, 1},
+        [ 7] = { 1, 1},
+        [ 8] = { 2, 1},
+        [ 9] = { 3, 1},
+        [10] = { 4, 1},
+        [11] = { 5, 1},
+        [12] = { 0, 2},
+        [13] = { 1, 2},
+        [14] = { 2, 2},
+        [15] = { 3, 3},
+        [16] = { 4, 3},
+        [17] = { 5, 3},
+        [18] = { 3, 2},
+        [19] = { 6, 0},
+        [20] = { 7, 0},
+        [21] = { 8, 0},
+        [22] = { 9, 0},
+        [23] = {10, 0},
+        [24] = { 4, 2},
+        [25] = { 6, 1},
+        [26] = { 7, 1},
+        [27] = { 8, 1},
+        [28] = { 9, 1},
+        [29] = {10, 1},
+        [30] = { 5, 2},
+        [31] = { 6, 2},
+        [32] = { 7, 2},
+        [33] = { 8, 2},
+        [34] = { 9, 2},
+        [35] = {10, 2},
+        [36] = { 0, 3},
+        [37] = { 6, 3},
+        [38] = { 7, 3},
+        [39] = { 8, 3},
+        [40] = { 9, 3},
+        [41] = {11, 0},
+        [42] = { 1, 3},
+        [43] = { 2, 3},
+        [44] = {11, 2},
+        [45] = {10, 3},
+        [46] = {11, 1},
+        [47] = {11, 3},
+    };
+    if (!cell || column >= CALC_KEYPAD_COLUMNS || row >= CALC_KEYPAD_ROWS) return false;
+    *cell = cells[row * CALC_KEYPAD_COLUMNS + column];
+    return true;
 }

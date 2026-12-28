@@ -8,6 +8,7 @@
  * original angles; tiny unreduced sources retain relative capture errors. Every accepted result
  * requires agreement of rounded enclosure endpoints. This finite family is private to Number;
  * public dispatch and non-real continuation belong to the containing numerical and complex layers.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -43,6 +44,24 @@ typedef struct _clausen_generation_t {
 
 static clausen_generation_t *coefficient_banks[2][16];
 static pthread_mutex_t coefficient_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Published rows and their predecessors remain immutable until the module's final teardown. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (unsigned endpoint = 0; endpoint < 2; ++endpoint) {
+        for (unsigned bank = 0; bank < 16; ++bank) {
+            clausen_generation_t *generation = coefficient_banks[endpoint][bank];
+            coefficient_banks[endpoint][bank] = NULL;
+            while (generation) {
+                clausen_generation_t *previous = generation->previous;
+                numf_clear(generation->values, generation->count);
+                free(generation->values);
+                free(generation);
+                generation = previous;
+            }
+        }
+    }
+}
 
 static unsigned bit_length(size_t value)
 {

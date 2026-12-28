@@ -7,6 +7,7 @@
  * lock, allowing nested native constant work without sharing mutable numerical owners.
  * Logarithms share word-rounded precision buckets throughout each factorisation tree, preventing
  * recursive guard requests from repeatedly doubling a prime logarithm's stored significand.
+ * Final module shutdown releases all retained generations after ordinary borrowers finish.
  */
 #include <errno.h>
 #include <limits.h>
@@ -32,6 +33,28 @@ static zeta_generation_t *coefficients[ZETA_CACHE_SLOTS];
 static pthread_mutex_t cache_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned factors[ZETA_CACHE_SLOTS];
 static pthread_once_t factors_once = PTHREAD_ONCE_INIT;
+
+/* Precision growth never invalidates a borrowed value; only final shutdown drains these chains. */
+static void clear_generations(zeta_generation_t **slots, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        zeta_generation_t *generation = slots[i];
+        slots[i] = NULL;
+        while (generation) {
+            zeta_generation_t *previous = generation->previous;
+            numf_free(generation->value);
+            free(generation);
+            generation = previous;
+        }
+    }
+}
+
+/* Ordinary finalisers retain numerical access before this late module teardown. */
+static void __attribute__((destructor(101))) shutdown_generations(void)
+{
+    clear_generations(logarithms, ZETA_CACHE_SLOTS);
+    clear_generations(coefficients, ZETA_CACHE_SLOTS);
+}
 
 static void prepare_factors(void)
 {

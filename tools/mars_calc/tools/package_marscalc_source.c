@@ -58,6 +58,9 @@ static bool copy_one(const char *destination_root, const char *source_path, cons
 
 static bool supported_file(const char *name)
 {
+    /* Currency policy is a full-MARS extension and is deliberately outside the numerical source closure. */
+    if (!strcmp(name, "src/format/format_currency.c"))
+        return false;
     static const char *const extensions[] = {
         ".c", ".css", ".csv", ".def", ".desktop", ".h", ".inc", ".png", ".s", ".supp", ".svg", ".txt", ".wav"
     };
@@ -94,7 +97,7 @@ static bool copy_tree(const char *destination_root, const char *relative)
                 ok = false;
             else if (type == FILE_TYPE_DIRECTORY)
                 ok = copy_tree(destination_root, string_c_str(path));
-            else if (type == FILE_TYPE_REGULAR && supported_file(name))
+            else if (type == FILE_TYPE_REGULAR && supported_file(string_c_str(path)))
                 ok = copy_one(destination_root, string_c_str(path), string_c_str(path));
             else if (type != FILE_TYPE_REGULAR)
                 ok = false;

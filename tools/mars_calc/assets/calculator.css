@@ -29,6 +29,13 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
     min-width: 26px; min-height: 26px; padding: 3px; border: 1px solid @calc_line; border-radius: 8px;
     background: @calc_panel; color: @calc_ink; box-shadow: none;
 }
+.calculator button.remote-access {
+    min-width: 24px; min-height: 24px; padding: 0; border: 0;
+    background: transparent; box-shadow: none; border-radius: 4px;
+}
+.calculator button.remote-access.server-running {
+    outline: 1px solid @calc_accent; outline-offset: 2px;
+}
 .calculator button.settings-close { min-width: 20px; min-height: 20px; padding: 2px; border: 0; background: transparent; }
 .calculator.about-window .about-tabs {
     padding: 3px; border: 1px solid @calc_line; border-radius: 12px; background: alpha(@calc_paper, 0.55);
@@ -287,3 +294,45 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
 .calculator scale highlight { background: @calc_accent; }
 .calculator scale trough { background: alpha(@calc_muted, 0.25); border-color: @calc_line; }
 .calculator scale slider { background: @calc_accent; border-color: @calc_line; }
+
+/* The phone profile reflows the same controls; it does not scale a fixed desktop keypad. */
+.calculator.phone headerbar { min-height: 32px; padding: 2px; }
+.calculator.phone headerbar .title { font-size: 11px; }
+.calculator.phone button.titlebar-control.precision-step {
+    min-width: 24px; min-height: 24px; padding: 0 2px; font-size: 18px;
+}
+.calculator.phone .phone-tools {
+    padding: 4px; border: 1px solid @calc_line; border-radius: 8px; background: @calc_panel;
+}
+.calculator.phone .phone-tools button.setting-indicator { min-height: 24px; }
+.calculator.phone .content { padding: 4px; border-radius: 10px; }
+.calculator.phone .key, .calculator.phone .key-menu > button {
+    min-width: 0; min-height: 38px; padding: 2px 1px; font-size: 16px; border-radius: 8px;
+}
+.calculator.phone .key.numeric { font-size: 22px; }
+.calculator.phone .key.utility, .calculator.phone .key-menu.utility > button { font-size: 13px; }
+.calculator.phone .key.enter { font-size: 13px; }
+.calculator.phone .display { font-size: 18px; padding: 3px 4px; }
+.calculator.phone .stack-register, .calculator.phone .stack-value,
+.calculator.phone .stack-unit { padding: 2px 4px; }
+.calculator.phone .stack-grid .stack-register, .calculator.phone .stack-grid .stack-value,
+.calculator.phone .stack-grid .stack-unit { font-size: 14px; }
+.calculator.phone popover row { min-height: 36px; padding: 4px; font-size: 16px; }
+.calculator.phone popover entry, .calculator.phone popover button {
+    min-height: 32px; padding: 4px 8px; font-size: 16px;
+}
+.calculator.phone popover button.settings-close { min-height: 24px; padding: 2px; }
+.calculator.phone popover spinbutton.precision-input { min-height: 32px; padding: 2px; }
+.calculator.phone popover.phone-settings { font-size: 13px; }
+.calculator.phone popover.phone-settings button {
+    min-height: 28px; padding: 3px 6px; font-size: 15px;
+}
+.calculator.phone popover.phone-settings spinbutton.precision-input { min-height: 28px; }
+.calculator.phone popover.phone-settings dropdown > button row {
+    min-height: 0; padding: 0; font-size: 15px;
+}
+.calculator.phone.about-window .about-tabs button {
+    min-width: 42px; min-height: 28px; padding: 3px 5px; font-size: 12px;
+}
+.calculator.about-window .view, .calculator.about-window textview,
+.calculator.about-window textview text { background: @calc_panel; color: @calc_ink; }

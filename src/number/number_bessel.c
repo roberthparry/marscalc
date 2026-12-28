@@ -912,8 +912,7 @@ static bool second_kind_real_fast(number_t order, number_t argument, bool modifi
         *answer = (number_t){0};
         return true;
     }
-    size_t standard = num_get_default_prec_bits();
-    if (standard > precision) precision = standard;
+    /* Ordinary floating operands supply their stored budgets; exact orders cannot widen them. */
     if (order_precision > precision) precision = order_precision;
     if (precision > 63000) { errno = EOVERFLOW; *answer = (number_t){0}; return true; }
     unsigned long magnitude = (unsigned long)absolute;

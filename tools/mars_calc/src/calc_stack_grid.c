@@ -16,6 +16,8 @@
 #include "format-t.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_core_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_stack_grid_internal.h"
 
@@ -141,7 +143,7 @@ GtkWidget *calc_stack_grid_new(const calc_t *calculator)
     gtk_widget_set_vexpand(values, false);
     gtk_widget_set_vexpand(units, false);
     GtkWidget *scroll = gtk_scrolled_window_new();
-    gtk_widget_set_tooltip_text(scroll,
+    calc_header_tooltip(scroll,
         "Long components continue off-screen; use the shared horizontal scrollbar for their remaining digits.");
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_EXTERNAL, GTK_POLICY_NEVER);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(scroll), true);

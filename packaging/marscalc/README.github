@@ -2,7 +2,7 @@
 
 A free, open-source scientific calculator for the Linux desktop, with **RPN and
 Infix entry**, adjustable precision, real and complex arithmetic, and fourteen
-skins. Built with GTK 4 and the `libmarscalc` calculator support library.
+skins. Built with GTK 4 and the `libmarsnum` numerical runtime.
 
 **[Download Marscalc 0.1.0](https://github.com/roberthparry/marscalc/releases/tag/v0.1.0)**
 · **[Report a problem](https://github.com/roberthparry/marscalc/issues)**

@@ -7,6 +7,7 @@
  * Wider arguments retain an absolute radius before cancellation. Positive inverse branches share the
  * same forward work and certify their result with monotone residual bounds after progressive Newton steps.
  * Gamma's fractional-distance reduction is shared for negative arguments, without external backends.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -38,6 +39,25 @@ typedef struct {
 static pthread_mutex_t weighted_lock = PTHREAD_MUTEX_INITIALIZER;
 static weighted_entry_t *weighted_entries;
 static size_t weighted_capacity;
+
+/* Shared derivative coefficients outlive every ordinary borrower and are reclaimed during module teardown. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (size_t i = 0; i < weighted_capacity; ++i) {
+        for (unsigned order = 0; order < 17; ++order) {
+            weighted_generation_t *generation = weighted_entries[i].derivative[order];
+            while (generation) {
+                weighted_generation_t *previous = generation->previous;
+                numf_free(generation->value);
+                free(generation);
+                generation = previous;
+            }
+        }
+    }
+    free(weighted_entries);
+    weighted_entries = NULL;
+    weighted_capacity = 0;
+}
 
 /* Every generation reborrows the original Bernoulli coefficient. A rounded previous generation
  * never becomes the source of a wider one. The extra work bits enclose all small integer factors. */

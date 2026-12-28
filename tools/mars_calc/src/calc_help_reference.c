@@ -12,6 +12,8 @@
 #include "calc_functions.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_keypad_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_help_reference_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
@@ -133,7 +135,7 @@ GtkWidget *calc_help_reference_new(void)
         gtk_widget_set_hexpand(signature, true);
         gtk_box_append(GTK_BOX(heading), signature);
         item->tick = calc_reference_label("✓", "help-keypad-tick");
-        gtk_widget_set_tooltip_text(item->tick, "Available from the keypad, including Inv/Hyp");
+        calc_header_tooltip(item->tick, "Available from the keypad, including Inv/Hyp");
         gtk_accessible_update_property(GTK_ACCESSIBLE(item->tick), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                        "Available from the keypad, including Inv/Hyp", -1);
         gtk_box_append(GTK_BOX(heading), item->tick);

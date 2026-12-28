@@ -14,6 +14,7 @@
  * Small imaginary sources and their inverse germ share quadratic/linear leading components with
  * separately proved tail signs and exact-dyadic boundary decisions. Immutable generations use indexed banks, independently of
  * precision growth, so a wide low-degree request never constructs unrelated series rows.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -387,6 +388,30 @@ static void discard_generation(generation_t *generation)
             numf_free(generation->values[index]);
     free(generation->values);
     free(generation);
+}
+
+/* Precision generations remain borrowed until final teardown, including both finite and dyadic grids. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (unsigned bank = 0; bank < COEFFICIENT_BANKS; ++bank) {
+        generation_t *generation = coefficients[bank];
+        coefficients[bank] = NULL;
+        while (generation) {
+            generation_t *previous = generation->previous;
+            discard_generation(generation);
+            generation = previous;
+        }
+    }
+    for (unsigned bank = 0; bank < DYADIC_BANKS; ++bank) {
+        dyadic_generation_t *generation = dyadic_coefficients[bank];
+        dyadic_coefficients[bank] = NULL;
+        while (generation) {
+            dyadic_generation_t *previous = generation->previous;
+            free(generation->values);
+            free(generation);
+            generation = previous;
+        }
+    }
 }
 
 /* B_(2k)/(2k+1)! is the shared Stirling coefficient divided by (2k+1)*(2k-2)!. */

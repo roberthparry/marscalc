@@ -6,6 +6,7 @@
  * coefficient grids. Normalised powers and signed recurrence retain significant bits without per-term
  * numerical owners. Explicit tails and absolute radii survive cancellation before publication; wider
  * sources or ambiguous endpoints return to the ordinary finite kernels.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -526,6 +527,19 @@ static periodic_fixed_t periodic_add(periodic_fixed_t left, periodic_fixed_t rig
 }
 
 static periodic_coefficients_t *periodic_coefficients;
+
+/* Fixed-radix tables own only their published storage; their source coefficients have separate lifetimes. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    free(pair_coefficients);
+    pair_coefficients = NULL;
+    for (size_t i = 0; i < sizeof general_pair_coefficients / sizeof *general_pair_coefficients; ++i) {
+        free(general_pair_coefficients[i]);
+        general_pair_coefficients[i] = NULL;
+    }
+    free(periodic_coefficients);
+    periodic_coefficients = NULL;
+}
 
 /* Differentiate the convergent cotangent expansion. Bernoulli values and pi come from the
  * existing native caches. Guarded factorial-scaled powers avoid growing exact factorial owners. */

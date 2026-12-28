@@ -13,6 +13,8 @@
  * The Make target owns temporary preferences; this fixture owns its calculator child processes. No user
  * settings or test database are read or written. XTEST is loaded dynamically so ordinary calculator builds and
  * controller tests need neither the XTEST library nor its development headers.
+ * Rendered button positions come from read-only fixture observations. Separate precision, menu and session
+ * modes retain the same assertions when verification jobs have bounded execution times.
  */
 #include <X11/Xlib.h>
 #include <X11/keysym.h>
@@ -36,26 +38,27 @@ static Bool (*fake_button)(Display *, unsigned int, Bool, unsigned long);
 static Bool (*fake_motion)(Display *, int, int, int, unsigned long);
 static unsigned desktop_changes;
 
-static bool click_header_precision(Display *display, Window window, bool more)
+static bool click_published_control(Display *display, Window window, const char *property_name,
+                                     unsigned position_count, unsigned index, const char *caption)
 {
     for (unsigned attempt = 0; attempt < 100; ++attempt) {
-        Atom property = XInternAtom(display, "_MARS_CALC_TEST_PRECISION_POSITIONS", true);
+        Atom property = XInternAtom(display, property_name, true);
         Atom type = None;
         int format = 0;
         unsigned long count = 0, remaining = 0;
         unsigned char *bytes = NULL;
         XWindowAttributes bounds = {0};
-        bool ok = property != None && XGetWindowProperty(display, window, property, 0, 4, false, XA_CARDINAL,
+        bool ok = property != None &&
+                  XGetWindowProperty(display, window, property, 0, position_count, false, XA_CARDINAL,
                                                          &type, &format, &count, &remaining, &bytes) == Success &&
-                  type == XA_CARDINAL && format == 32 && count == 4 && !remaining &&
+                  type == XA_CARDINAL && format == 32 && count == position_count && !remaining &&
                   XGetWindowAttributes(display, window, &bounds);
         if (ok) {
             const unsigned long *positions = (const unsigned long *)bytes;
-            unsigned index = more ? 2 : 0;
             int x = (int)positions[index], y = (int)positions[index + 1];
             ok = x >= 0 && x < bounds.width && y >= 0 && y < bounds.height;
             if (ok) {
-                printf("Header %s pointer target: %d, %d within %d x %d\n", more ? "plus" : "minus",
+                printf("%s pointer target: %d, %d within %d x %d\n", caption,
                        x, y, bounds.width, bounds.height);
                 fake_motion(display, DefaultScreen(display), bounds.x + x, bounds.y + y, 0);
                 fake_button(display, 1, true, 0);
@@ -71,8 +74,14 @@ static bool click_header_precision(Display *display, Window window, bool more)
         }
         usleep(10000);
     }
-    fprintf(stderr, "Rendered header precision controls were not available.\n");
+    fprintf(stderr, "Rendered %s control was not available.\n", caption);
     return false;
+}
+
+static bool click_header_precision(Display *display, Window window, bool more)
+{
+    return click_published_control(display, window, "_MARS_CALC_TEST_PRECISION_POSITIONS", 4, more ? 2 : 0,
+                                     more ? "Header plus" : "Header minus");
 }
 static GIcon *desktop_icon_identity;
 static bool desktop_identity_stable = true;
@@ -137,6 +146,8 @@ static void click(Display *display, int x, int y)
 {
     fake_motion(display, DefaultScreen(display), x, y, 0);
     fake_button(display, 1, True, 0);
+    XFlush(display);
+    usleep(50000);
     fake_button(display, 1, False, 0);
     XFlush(display);
     usleep(200000);
@@ -170,12 +181,12 @@ static void key(Display *display, KeySym symbol)
     observe_desktop();
 }
 
-static bool expect_precision(const char *step, unsigned expected)
+static bool expect_precision_for(const char *step, unsigned expected, gint64 timeout)
 {
     string_t *path = calc_preferences_path();
     calc_preferences_t preferences = {0};
     bool loaded = false;
-    gint64 deadline = g_get_monotonic_time() + 3 * G_TIME_SPAN_SECOND;
+    gint64 deadline = g_get_monotonic_time() + timeout;
     do {
         loaded = path && calc_preferences_load(path, &preferences);
         if (loaded && preferences.precision == expected) {
@@ -193,12 +204,18 @@ static bool expect_precision(const char *step, unsigned expected)
     return loaded && preferences.precision == expected;
 }
 
+static bool expect_precision(const char *step, unsigned expected)
+{
+    return expect_precision_for(step, expected, 3 * G_TIME_SPAN_SECOND);
+}
+
 static int precision_custom_y(const XWindowAttributes *popup)
 {
     return popup->y + popup->height - 51;
 }
 
-static bool precision_track_bounds_ready(Display *display, XWindowAttributes *bounds)
+static bool precision_track_bounds_ready(Display *display, XWindowAttributes *bounds, unsigned long *stamp,
+                                        int *thumb_x, int *thumb_y)
 {
     Window root, parent, *children = NULL;
     unsigned count = 0;
@@ -213,15 +230,20 @@ static bool precision_track_bounds_ready(Display *display, XWindowAttributes *bo
         int format;
         unsigned long items, remaining;
         unsigned char *bytes = NULL;
-        if (XGetWindowProperty(display, children[i], property, 0, 5, false, XA_CARDINAL,
+        if (XGetWindowProperty(display, children[i], property, 0, 8, false, XA_CARDINAL,
                                &type, &format, &items, &remaining, &bytes) == Success &&
-            type == XA_CARDINAL && format == 32 && items == 5) {
+            type == XA_CARDINAL && format == 32 && items == 8) {
             unsigned long *values = (unsigned long *)bytes;
             bounds->x = popup.x + (int)values[0];
             bounds->y = popup.y + (int)values[1];
             bounds->width = (int)values[2];
             bounds->height = (int)values[3];
-            found = bounds->width > 0 && bounds->height > 0 && values[4];
+            unsigned long now = (unsigned long)(g_get_monotonic_time() / 1000) & 0xffffffffUL;
+            *stamp = values[5];
+            *thumb_x = popup.x + (int)values[6];
+            *thumb_y = popup.y + (int)values[7];
+            found = bounds->width > 0 && bounds->height > 0 && values[4] &&
+                    ((now - *stamp) & 0xffffffffUL) < 200;
         }
         if (bytes)
             XFree(bytes);
@@ -231,16 +253,40 @@ static bool precision_track_bounds_ready(Display *display, XWindowAttributes *bo
     return found;
 }
 
-static bool precision_track_bounds(Display *display, XWindowAttributes *bounds)
+static bool precision_track_geometry(Display *display, XWindowAttributes *bounds, int *thumb_x, int *thumb_y)
 {
     gint64 deadline = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    XWindowAttributes previous = {0};
+    unsigned long previous_stamp = 0;
+    int previous_thumb_x = 0, previous_thumb_y = 0;
     do {
-        if (precision_track_bounds_ready(display, bounds))
-            return true;
+        unsigned long stamp = 0;
+        int current_thumb_x = 0, current_thumb_y = 0;
+        if (precision_track_bounds_ready(display, bounds, &stamp, &current_thumb_x, &current_thumb_y)) {
+            /* Require two fresh, matching allocations rather than coordinates left by an earlier frame. */
+            if (stamp != previous_stamp && previous_stamp && bounds->x == previous.x && bounds->y == previous.y &&
+                bounds->width == previous.width && bounds->height == previous.height &&
+                current_thumb_x == previous_thumb_x && current_thumb_y == previous_thumb_y) {
+                if (thumb_x) *thumb_x = current_thumb_x;
+                if (thumb_y) *thumb_y = current_thumb_y;
+                return true;
+            }
+            previous = *bounds;
+            previous_stamp = stamp;
+            previous_thumb_x = current_thumb_x;
+            previous_thumb_y = current_thumb_y;
+        } else {
+            previous_stamp = 0;
+        }
         usleep(20000);
         observe_desktop();
     } while (g_get_monotonic_time() < deadline);
     return false;
+}
+
+static bool precision_track_bounds(Display *display, XWindowAttributes *bounds)
+{
+    return precision_track_geometry(display, bounds, NULL, NULL);
 }
 
 /* Precision text can resize or reposition its popup; target the current allocation for each input. */
@@ -249,7 +295,8 @@ static bool click_precision_track(Display *display, bool right)
     XWindowAttributes track = {0};
     if (!precision_track_bounds(display, &track))
         return false;
-    click(display, right ? track.x + track.width - 15 : track.x + 15, track.y + track.height / 2);
+    /* Stay outside the thumb even when it is close to an end of the track. */
+    click(display, right ? track.x + track.width - 2 : track.x + 1, track.y + track.height / 2);
     return true;
 }
 
@@ -388,10 +435,9 @@ static bool precision_track(Display *display)
     ok = expect_precision("Keyboard Home retains the slider's lower bound", 53) && ok;
     /* Press the thumb at the lower bound, then send genuine motion with the primary button held. */
     XWindowAttributes track = {0};
-    if (!precision_track_bounds(display, &track))
+    int thumb = 0, y = 0;
+    if (!precision_track_geometry(display, &track, &thumb, &y))
         return false;
-    int y = track.y + track.height / 2;
-    int thumb = track.x + 15;
     fake_motion(display, DefaultScreen(display), thumb, y, 0);
     fake_button(display, 1, True, 0);
     /* Let GTK establish its native thumb grab before XTEST starts moving the pointer. */
@@ -576,7 +622,9 @@ static bool session_window(Display *display, const char *executable, unsigned ac
     bool protected = true;
     if (window && action == 6)
         protected = click_header_precision(display, window, true) &&
-                    expect_precision("Whole-stack replay advances the header precision", 384);
+                    /* The worker has a ten-second deadline; use the existing smoke completion budget. */
+                    expect_precision_for("Whole-stack replay advances the header precision", 384,
+                                           15 * G_TIME_SPAN_SECOND);
     if (window && action == 3) {
         string_t *backup_path = fmt_string("{path}.guard", FMT(path));
         string_t *block_path = fmt_string("{path}/block", FMT(path));
@@ -775,7 +823,8 @@ int main(int argc, char **argv)
     bool overflow_only = argc == 3 && !strcmp(argv[2], "--precision-overflow");
     bool session_only = argc == 3 && !strcmp(argv[2], "--session-reopen");
     bool storage_only = argc == 3 && !strcmp(argv[2], "--private-storage");
-    if (argc != 2 && !single && !precision_only && !overflow_only && !session_only && !storage_only)
+    bool menus_only = argc == 3 && !strcmp(argv[2], "--menus");
+    if (argc != 2 && !single && !precision_only && !overflow_only && !session_only && !storage_only && !menus_only)
         return 2;
     void *xtest = dlopen("libXtst.so.6", RTLD_NOW | RTLD_LOCAL);
     if (!xtest) {
@@ -914,8 +963,10 @@ int main(int argc, char **argv)
     }
     click_settings(display, found);
     ok = expect(display, "Cog opens", 1) && ok;
-    ok = (overflow_only ? precision_overflow(display, true) :
-          precision_track(display) && precision_overflow(display, false)) && ok;
+    bool precision_ok = menus_only || (overflow_only ? precision_overflow(display, true) : precision_track(display));
+    if (precision_ok && !precision_only && !overflow_only && !menus_only)
+        precision_ok = precision_overflow(display, false);
+    ok = precision_ok && ok;
     if (precision_only || overflow_only) {
         ok = close_calculator(display, found, child) && ok;
         g_clear_object(&desktop_icon_identity);
@@ -993,8 +1044,7 @@ int main(int argc, char **argv)
         click_settings(display, found);
         ok = expect(display, "Cog closes Settings after changing precision", 0) && ok;
     }
-    XGetWindowAttributes(display, found, &main);
-    click(display, main.x + 14 + (main.width - 28) * 7 / 12, main.y + 290);
+    ok = click_published_control(display, found, "_MARS_CALC_TEST_FUNCTION_POSITION", 2, 0, "Functions") && ok;
     ok = expect(display, "Functions opens", 1) && ok;
     escape(display);
     ok = expect(display, "Escape closes Functions", 0) && ok;
@@ -1007,7 +1057,7 @@ int main(int argc, char **argv)
     bool closed = close_calculator(display, found, child);
     if (closed && resized)
         ok = restore_size(display, argv[1], width, height) && ok;
-    if (closed && resized)
+    if (closed && resized && !menus_only)
         ok = session_reopen(display, argv[1]) && ok;
     XCloseDisplay(display);
     g_object_unref(monitor);

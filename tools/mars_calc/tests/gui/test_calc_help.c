@@ -16,6 +16,8 @@
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_help_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_keypad_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_tutorial_internal.h"
@@ -687,6 +689,71 @@ static bool image(GtkWidget *widget, const char *directory, const char *name)
     return saved;
 }
 
+static bool tooltip_policy(void)
+{
+    GtkWidget *window = g_object_ref_sink(gtk_window_new());
+    GtkWidget *button = gtk_button_new_with_label("Tooltip policy");
+    calc_header_set_tooltips_enabled(false);
+    calc_header_tooltip(button, "Description remains available");
+    bool ok = check(!gtk_widget_get_has_tooltip(button) &&
+                    !g_strcmp0(gtk_widget_get_tooltip_text(button), "Description remains available"),
+                    "Served controls retain descriptions without displaying tooltips");
+    gtk_widget_set_tooltip_text(button, "GTK-created tooltip");
+    gtk_window_set_child(GTK_WINDOW(window), button);
+    gtk_window_present(GTK_WINDOW(window));
+    settle();
+    ok = check(!gtk_widget_get_has_tooltip(button), "Mapping suppresses GTK-created tooltips in served windows") && ok;
+    calc_header_tooltip(button, "Updated description");
+    ok = check(!gtk_widget_get_has_tooltip(button), "Updating a served control does not re-enable its tooltip") && ok;
+    calc_header_set_tooltips_enabled(true);
+    calc_header_tooltip(button, "Desktop tooltip");
+    ok = check(gtk_widget_get_has_tooltip(button), "Ordinary desktop tooltip behaviour remains available") && ok;
+    gtk_window_destroy(GTK_WINDOW(window));
+    g_object_unref(window);
+    return ok;
+}
+
+static bool phone_windows(calc_help_t *help, GtkWindow *guide, GtkWindow *about)
+{
+    if (!guide || !about) return check(false, "Phone Help and About fixtures exist");
+    calc_help_set_phone_size(help, 369, 722);
+    gtk_window_present(about);
+    settle();
+    bool ok = check(gtk_widget_has_css_class(GTK_WIDGET(guide), "phone") &&
+                    gtk_widget_has_css_class(GTK_WIDGET(about), "phone") &&
+                    gtk_widget_get_width(GTK_WIDGET(about)) <= 369 &&
+                    gtk_widget_get_height(GTK_WIDGET(about)) <= 722 &&
+                    GTK_IS_SCROLLED_WINDOW(gtk_window_get_child(about)),
+                    "Phone About fits portrait with independently scrollable content");
+    GtkWidget *tabs = find_name(GTK_WIDGET(about), "marscalc-about-tabs");
+    bool captions = tabs != NULL;
+    for (GtkWidget *button = tabs ? gtk_widget_get_first_child(tabs) : NULL; button;
+         button = gtk_widget_get_next_sibling(button)) {
+        GtkWidget *label = GTK_IS_BUTTON(button) ? gtk_button_get_child(GTK_BUTTON(button)) : NULL;
+        if (GTK_IS_LABEL(label)) captions = !gtk_label_get_wrap(GTK_LABEL(label)) && captions;
+    }
+    ok = check(captions, "Phone About keeps its tab captions on one line") && ok;
+    ok = check(about_tab(about, "Credits") && has_text(GTK_WIDGET(about), "Numerical engine"),
+                "Phone Credits retain their acknowledgements and working tabs") && ok;
+    calc_help_set_phone_size(help, 712, 348);
+    settle();
+    ok = check(gtk_widget_get_width(GTK_WIDGET(about)) <= 712 &&
+                gtk_widget_get_height(GTK_WIDGET(about)) <= 348,
+                "Rotating while About has focus fits the landscape viewport") && ok;
+    calc_help_set_phone_size(help, 0, 0);
+    int width, height;
+    gtk_window_get_default_size(about, &width, &height);
+    ok = check(width == 480 && height == 332, "Invalid phone sizes preserve the last valid compact viewport") && ok;
+    gtk_window_close(about);
+    gtk_window_present(guide);
+    settle();
+    ok = check(gtk_widget_get_width(GTK_WIDGET(guide)) <= 712 &&
+                gtk_widget_get_height(GTK_WIDGET(guide)) <= 348 &&
+                GTK_IS_SCROLLED_WINDOW(gtk_window_get_child(guide)),
+                "Phone Help remains scrollable within landscape bounds") && ok;
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2 && argc != 3) return 2;
@@ -1073,7 +1140,7 @@ int main(int argc, char **argv)
                    !g_strcmp0(gtk_about_dialog_get_copyright(GTK_ABOUT_DIALOG(about)), "Copyright © 2026 Rob Parry") &&
                    !g_strcmp0(gtk_about_dialog_get_program_name(GTK_ABOUT_DIALOG(about)), "Mars Desktop Calculator") &&
                    gtk_about_dialog_get_version(GTK_ABOUT_DIALOG(about))[0] && details &&
-                   strstr(details, "Executable:") && strstr(details, "MARS (libmarscalc)") &&
+                   strstr(details, "Executable:") && strstr(details, "MARS (libmarsnum)") &&
                    strstr(details, "Arithmetic: exact integers and fractions; multiprecision real and complex values") &&
                    !strstr(details, "GNU GMP") && !strstr(details, "GNU MPFR") && !strstr(details, "GNU MPC");
     }
@@ -1085,7 +1152,7 @@ int main(int argc, char **argv)
                    !has_text(GTK_WIDGET(about), "GNU GMP") && !has_text(GTK_WIDGET(about), "GNU MPFR") &&
                    !has_text(GTK_WIDGET(about), "GNU MPC"),
                    "Credits identify the native engine and current libraries without development-only references") && ok;
-        ok = check(about_tab(about, "System") && has_text(GTK_WIDGET(about), "MARS (libmarscalc)") &&
+        ok = check(about_tab(about, "System") && has_text(GTK_WIDGET(about), "MARS (libmarsnum)") &&
                    has_text(GTK_WIDGET(about), "Arithmetic: exact integers and fractions") && about_tab(about, "About"),
                    "System names native arithmetic and the About tabs remain navigable") && ok;
         GtkWidget *tabs = find_name(GTK_WIDGET(about), "marscalc-about-tabs");
@@ -1206,6 +1273,8 @@ int main(int argc, char **argv)
             }
         }
     }
+    ok = tooltip_policy() && ok;
+    ok = phone_windows(help, guide, about) && ok;
     g_object_unref(picture);
     calc_skins_free(skins);
     string_free(css); file_free(css_file); string_free(css_path);

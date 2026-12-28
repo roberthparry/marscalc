@@ -1,6 +1,6 @@
 /**
  * @file calc_header_internal.h
- * @brief Shared native title-bar controls used by the calculator and its Help illustrations.
+ * @brief Shared native title-bar controls and tooltip policy for the calculator and its Help illustrations.
  *
  * GUI construction and the illustrated guide use the same GTK widgets and semantic CSS classes for
  * mode indicators, precision steps and icon menus. These constructors add no callbacks or calculator
@@ -42,5 +42,23 @@ GtkWidget *calc_header_menu_new(const char *icon_name, const char *description);
  * No calculator state is retained. Call only on the GTK main thread, as with the other title-bar constructors.
  */
 GtkWidget *calc_header_help_new(void);
+
+/**
+ * @brief Enable desktop tooltips or suppress them throughout one served calculator process.
+ * @param enabled True for ordinary desktop behaviour; false prevents newly mapped widgets showing tooltips.
+ * @return Nothing. No widget ownership or calculator state changes. Call on the GTK main thread before
+ * constructing a window. This affects only this process; other calculator instances are unchanged.
+ * Re-enabling affects subsequent tooltip updates and maps; previously suppressed widgets retain their flags.
+ */
+void calc_header_set_tooltips_enabled(bool enabled);
+
+/**
+ * @brief Set a widget's explanatory tooltip while respecting the served application's tooltip policy.
+ * @param widget Borrowed widget; NULL is ignored.
+ * @param description Borrowed UTF-8 text copied by GTK, or NULL to clear it.
+ * @return Nothing. Text remains available for inspection when visible tooltips are disabled, but hovering
+ * cannot display it. Ownership stays with GTK. Call on the GTK main thread.
+ */
+void calc_header_tooltip(GtkWidget *widget, const char *description);
 
 #endif

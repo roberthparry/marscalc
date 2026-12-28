@@ -140,6 +140,54 @@ bool fmt_validate(const fmt_layout_t *layout, const fmt_options_t *options, size
 bool fmt_numeric_style(fmt_part_t *part, const fmt_layout_t *layout, fmt_error_t *error);
 
 /**
+ * @brief Append a fixed-decimal mask suffix shared by percentage and currency compilers.
+ * @param[in,out] output Required owned mask text, extended in place; not retained.
+ * @param places Number of fractional places; zero appends nothing.
+ * @return True on success, false on allocation or string growth failure. Callers release output with string_free().
+ */
+bool fmt_numeric_style_places(string_t *output, unsigned places);
+
+/**
+ * @brief Optional full-MARS compiler for a jurisdiction currency presentation.
+ * @param presentation Borrowed NUL-terminated currency presentation, including an optional jurisdiction suffix.
+ * @param options Borrowed parsed field options; not retained or modified.
+ * @param offset Template opening-brace byte offset for diagnostics.
+ * @param argument Argument index for diagnostics.
+ * @param[out] error Optional diagnostic destination.
+ * @return Owned numeric mask released with fmt_mask_free(), or NULL with a diagnostic on failure.
+ * Returned metadata must remain valid until the mask is freed. The provider must support concurrent calls.
+ */
+typedef fmt_mask_t *(*fmt_currency_compiler_fn)(const char *presentation, const fmt_options_t *options,
+                                               size_t offset, size_t argument, fmt_error_t *error);
+
+/**
+ * @brief Attach the full-MARS currency compiler to the numerical formatter during library initialisation.
+ * @param compiler Required provider whose code and returned metadata remain live while it is installed.
+ * No ownership transfers or allocation occurs. Publication is atomic; each compilation captures one provider.
+ */
+void fmt_currency_compiler_install(fmt_currency_compiler_fn compiler);
+
+/**
+ * @brief Detach a currency compiler when its owning library is unloaded.
+ * @param compiler Provider to remove; a different currently installed provider is left unchanged.
+ * No ownership transfers or allocation occurs. Finish provider calls and free its masks before unloading.
+ */
+void fmt_currency_compiler_remove(fmt_currency_compiler_fn compiler);
+
+/**
+ * @brief Compile currency metadata supplied by full MARS into an immutable numeric presentation.
+ * @param presentation Borrowed NUL-terminated currency presentation, including an optional jurisdiction suffix.
+ * @param options Borrowed parsed field options; not retained or modified.
+ * @param offset Template opening-brace byte offset for diagnostics.
+ * @param argument Argument index for diagnostics.
+ * @param[out] error Optional diagnostic destination.
+ * @return Owned mask released with fmt_mask_free(), or NULL for unavailable metadata, invalid options or allocation failure.
+ * Full-MARS library lifetime must cover the mask's lifetime; compilation is safe across independent threads.
+ */
+fmt_mask_t *fmt_currency_compile(const char *presentation, const fmt_options_t *options,
+                                size_t offset, size_t argument, fmt_error_t *error);
+
+/**
  * @brief Render and pad one field using directly indexed native dispatch.
  * @param argument Borrowed typed value, not retained or modified.
  * @param part Borrowed compiled field metadata.

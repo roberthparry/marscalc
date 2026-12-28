@@ -6,6 +6,7 @@
  * endpoint rounding before publication. Wider arguments use a positive Kummer series or a directly
  * bounded complementary asymptotic tail. Enclosing callers recapture their original exact or named
  * sources whenever additional working bits are needed. No numerical reference engine supplies digits.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <float.h>
@@ -76,6 +77,13 @@ typedef struct {
 } error_coefficients_t;
 
 static error_coefficients_t *error_coefficients_cache;
+
+/* The immutable grid is shared until final module teardown and contains no borrowed numerical owners. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    free(error_coefficients_cache);
+    error_coefficients_cache = NULL;
+}
 
 /* Exact floor quotients of the existing factorial digits retain every selected coefficient bit. */
 static const error_coefficients_t *error_coefficients_borrow(void)

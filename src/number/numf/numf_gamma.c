@@ -5,6 +5,7 @@
  * Shared native Stirling coefficients and balanced products handle shifted positive arguments.
  * Explicit absolute error bounds
  * retain cancellation near either log-gamma zero. All arithmetic belongs to the native numerical modules.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -31,6 +32,29 @@ typedef struct {
 static pthread_mutex_t rising_lock = PTHREAD_MUTEX_INITIALIZER;
 static rising_row_t **rising_rows;
 static size_t rising_capacity;
+
+/* Exact block rows have independent owners; final teardown is their sole shared-lifetime boundary. */
+static void clear_rising_rows(void)
+{
+    for (size_t length = 0; length < rising_capacity; ++length) {
+        rising_row_t *row = rising_rows[length];
+        if (!row)
+            continue;
+        for (size_t block = 0; block < row->capacity; ++block) {
+            number_t *terms = row->blocks[block];
+            if (!terms)
+                continue;
+            for (size_t i = 0; i <= length; ++i)
+                num_destroy(terms + i);
+            free(terms);
+        }
+        free(row->blocks);
+        free(row);
+    }
+    free(rising_rows);
+    rising_rows = NULL;
+    rising_capacity = 0;
+}
 
 static numf_t *rising_product(const numf_t *x, size_t start, size_t count, size_t precision)
 {
@@ -687,6 +711,21 @@ typedef struct _gamma_turning_t {
 
 static pthread_mutex_t turning_lock = PTHREAD_MUTEX_INITIALIZER;
 static gamma_turning_t *turning_generation;
+
+/* All published turning-point bounds remain valid until ordinary module consumers have finished. */
+static void __attribute__((destructor(101))) shutdown_gamma(void)
+{
+    clear_rising_rows();
+    while (turning_generation) {
+        gamma_turning_t *generation = turning_generation;
+        turning_generation = generation->previous;
+        numf_free(generation->point);
+        numf_free(generation->lower);
+        numf_free(generation->upper);
+        numf_free(generation->minimum);
+        free(generation);
+    }
+}
 
 /* The turning point is the unique positive digamma zero. Each generation starts from exact zero;
  * wider generations never widen older rounded digits. Immutable bounds outlive all callers. */

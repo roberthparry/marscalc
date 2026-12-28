@@ -41,6 +41,15 @@ typedef void (*calc_constant_selected_fn)(void *context, const char *name);
 GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_selected_fn constant_selected, void *context);
 
 /**
+ * @brief Fit function discovery to a phone viewport while retaining native list scrolling.
+ * @param widget Borrowed menu button created by calc_chooser_new(); invalid widgets are ignored.
+ * @param width Available window width in logical pixels; widths below 64 are ignored.
+ * @param height Available window height in logical pixels.
+ * @return Nothing. Selection, callbacks and ownership are unchanged. Call on the GTK main thread.
+ */
+void calc_chooser_set_phone_size(GtkWidget *widget, unsigned width, unsigned height);
+
+/**
  * @brief Match argument-count controls and empty-selection guidance to the current entry mode.
  * @param widget Borrowed menu button created by calc_chooser_new(); invalid widgets are ignored.
  * @param rpn True for RPN, which needs a count for variable-argument functions; false for Infix.

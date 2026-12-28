@@ -45,6 +45,16 @@ void calc_help_free(calc_help_t *help);
 GtkWidget *calc_help_button(calc_help_t *help);
 
 /**
+ * @brief Fit the offline guide and About window to a phone viewport.
+ * @param help Borrowed controller; NULL is ignored.
+ * @param width Available width in logical pixels, at least 320; smaller widths are ignored.
+ * @param height Available height in logical pixels, at least 240; smaller heights are ignored.
+ * @return Nothing. Remembers the size for unopened windows and resizes existing ones without changing their topic.
+ * Content remains scrollable; calculator values and settings are unchanged. Call on the GTK main thread.
+ */
+void calc_help_set_phone_size(calc_help_t *help, unsigned width, unsigned height);
+
+/**
  * @brief Refresh the Help and About logos using the selected skin's calculator SVG.
  * @param help Borrowed controller. @param svg Borrowed complete SVG, never retained.
  * @return True after replacing the retained texture; false for invalid input or decoding failure, preserving the logo.

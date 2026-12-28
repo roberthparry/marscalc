@@ -20,6 +20,8 @@
 #include "calc_engine.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_core_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_display_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
@@ -56,7 +58,7 @@ struct _calc_display_t {
     bool scroll_to_bottom;
     unsigned saved_cursor, saved_anchor;
     size_t stack_depth;
-    bool updating, infix, has_answer, editing_signal, stack_enabled;
+    bool updating, infix, has_answer, editing_signal, stack_enabled, phone, phone_landscape;
 };
 
 enum { CALC_STACK_HEIGHT = 256, CALC_SINGLE_HEIGHT = 120, CALC_ANSWER_HEIGHT = 52 };
@@ -123,10 +125,12 @@ static void calc_display_layout(calc_display_t *display)
         display->mode == CALC_DISPLAY_ERROR ? "Calculation error" :
         display->mode == CALC_DISPLAY_RESULT ? "Answer" : "Pending entry", -1);
     gtk_widget_set_size_request(display->scroll, -1, CALC_ANSWER_HEIGHT);
-    gtk_widget_set_size_request(display->stack_scroll, -1, grid ? 156 : -1);
+    gtk_widget_set_size_request(display->stack_scroll, -1, grid ?
+        (display->phone ? (display->phone_landscape ? 88 : 96) : 156) : -1);
     gtk_widget_set_size_request(display->root, -1, -1);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(display->root), -1);
-    int height = (grid ? CALC_STACK_HEIGHT : CALC_SINGLE_HEIGHT) - 2;
+    int height = (display->phone ? (grid ? (display->phone_landscape ? 156 : 176) : 80) :
+                  (grid ? CALC_STACK_HEIGHT : CALC_SINGLE_HEIGHT)) - 2;
     gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(display->root), height);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(display->root), height);
     gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(display->scroll), false);
@@ -136,8 +140,10 @@ static void calc_display_layout(calc_display_t *display)
     gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(display->view), display->mode == CALC_DISPLAY_INPUT);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(display->scroll),
                                   GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(display->stack_scroll), display->phone_landscape);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(display->stack_scroll),
-                                  GTK_POLICY_NEVER, grid && display->stack_depth > 4 ? GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
+        GTK_POLICY_NEVER, grid && (display->phone_landscape || display->stack_depth > 4) ?
+        GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
     gtk_widget_set_visible(display->stack_scroll, grid);
     gtk_widget_set_visible(display->answer_separator, grid);
     gtk_widget_set_visible(display->entry_unit, true);
@@ -150,6 +156,22 @@ static void calc_display_layout(calc_display_t *display)
     else gtk_widget_remove_css_class(display->root, "infix-mode");
     calc_display_render_answer(display);
     calc_display_queue_scroll(display);
+}
+
+/* Keep more phone space available for keys without changing the numerical or editable state. */
+void calc_display_set_phone(calc_display_t *display, bool phone)
+{
+    if (!display || display->phone == phone) return;
+    display->phone = phone;
+    calc_display_layout(display);
+}
+
+/* The title-bar-free landscape layout gives its recovered height to the register viewport. */
+void calc_display_set_phone_landscape(calc_display_t *display, bool landscape)
+{
+    if (!display || !display->phone || display->phone_landscape == landscape) return;
+    display->phone_landscape = landscape;
+    calc_display_layout(display);
 }
 
 static void calc_display_selection(calc_display_t *display, unsigned *cursor, unsigned *anchor)
@@ -469,7 +491,7 @@ calc_display_t *calc_display_new(void)
     display->horizontal = gtk_scrollbar_new(GTK_ORIENTATION_HORIZONTAL, NULL);
     gtk_widget_set_name(display->horizontal, "marscalc-stack-horizontal");
     gtk_widget_add_css_class(display->horizontal, "stack-horizontal");
-    gtk_widget_set_tooltip_text(display->horizontal,
+    calc_header_tooltip(display->horizontal,
         "Scroll stack values and the entry or answer together to reveal remaining digits.");
     display->horizontal_strip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(display->horizontal_strip, "stack-horizontal-strip");
@@ -479,7 +501,7 @@ calc_display_t *calc_display_new(void)
     gtk_grid_attach(GTK_GRID(display->panes), display->horizontal_strip, 0, 3, 3, 1);
     display->entry_header = gtk_label_new("E");
     gtk_label_set_width_chars(GTK_LABEL(display->entry_header), 3);
-    gtk_widget_set_tooltip_text(display->entry_header, "Pending entry; committed register labels remain unchanged");
+    calc_header_tooltip(display->entry_header, "Pending entry; committed register labels remain unchanged");
     gtk_accessible_update_property(GTK_ACCESSIBLE(display->entry_header), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    "Pending entry", -1);
     gtk_widget_add_css_class(display->entry_header, "stack-register");

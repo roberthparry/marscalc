@@ -3,7 +3,7 @@
  * @brief Native desktop calculator state, numeric entry and reversible stack operations.
  *
  * The GTK interface and headless regressions use this application interface. All arithmetic belongs to
- * libmarscalc; no symbolic expression, matrix or browser dependency is required. Instances own their operands,
+ * libmarsnum; no symbolic expression, matrix or browser dependency is required. Instances own their operands,
  * memory and bounded undo snapshots. Confine an instance to one thread at a time and do not change the process
  * default numeric precision concurrently with evaluation. Returned strings and numeric copies are caller-owned.
  * Integer components exceeding 65536 bits (or a higher working precision) are stored as 6656-bit floating-point

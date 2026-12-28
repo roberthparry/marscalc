@@ -112,7 +112,7 @@ GtkWidget *calc_settings_precision_new(unsigned bits)
     g_signal_connect(track, "pressed", G_CALLBACK(calc_precision_track_pressed), scale);
     gtk_widget_add_controller(scale, GTK_EVENT_CONTROLLER(track));
     g_signal_connect(scale, "change-value", G_CALLBACK(calc_precision_scroll), NULL);
-    gtk_widget_set_tooltip_text(scale, "Click either side for one precision step, or drag the thumb");
+    calc_header_tooltip(scale, "Click either side for one precision step, or drag the thumb");
     return scale;
 }
 
@@ -141,7 +141,7 @@ calc_settings_widgets_t calc_settings_new(const calc_preferences_t *preferences,
     gtk_box_append(GTK_BOX(heading_row), heading);
     widgets.close_button = gtk_button_new_from_icon_name("window-close-symbolic");
     gtk_widget_add_css_class(widgets.close_button, "settings-close");
-    gtk_widget_set_tooltip_text(widgets.close_button, "Close settings");
+    calc_header_tooltip(widgets.close_button, "Close settings");
     g_signal_connect(widgets.close_button, "clicked", G_CALLBACK(calc_settings_close), widgets.button);
     gtk_box_append(GTK_BOX(heading_row), widgets.close_button);
     gtk_box_append(GTK_BOX(box), heading_row);
@@ -163,14 +163,14 @@ calc_settings_widgets_t calc_settings_new(const calc_preferences_t *preferences,
     calc_settings_row(GTK_GRID(grid), 3, "Button sounds", widgets.sound);
     gtk_widget_set_halign(widgets.sound, GTK_ALIGN_END);
     gtk_widget_set_hexpand(widgets.sound, false);
-    gtk_widget_set_tooltip_text(widgets.sound, "Play a soft tap when activating any keypad button");
+    calc_header_tooltip(widgets.sound, "Play a soft tap when activating any keypad button");
     gtk_box_append(GTK_BOX(box), grid);
     gtk_box_append(GTK_BOX(box), gtk_separator_new(GTK_ORIENTATION_HORIZONTAL));
     GtkWidget *precision = gtk_label_new("Working precision");
     gtk_label_set_xalign(GTK_LABEL(precision), 0);
     gtk_box_append(GTK_BOX(box), precision);
     widgets.precision = calc_settings_precision_new(preferences->precision);
-    gtk_widget_set_tooltip_text(widgets.precision,
+    calc_header_tooltip(widgets.precision,
         "Click either side for one precision step, or drag; lowering precision also rounds the current answer");
     gtk_box_append(GTK_BOX(box), widgets.precision);
     GtkWidget *custom = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);

@@ -7,7 +7,10 @@
  * remains at the bottom right. Extra rows precede the modifier row so its controls stay with the mathematical keys.
  * Allocation observes space left by the display without polling. Widgets are never reparented during
  * resizing; callbacks reuse existing numerical routes and chooser exclusions use static hashes.
+ * Phone windows reflow the permanent grid into six or twelve columns before measuring their new viewport.
  */
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_shortcuts_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
@@ -29,15 +32,27 @@ typedef struct _calc_shortcuts_t {
     GtkWidget *chooser, *buttons[CALC_KEYPAD_EXTRA_KEYS], *main_constants[3];
     struct { GtkWidget *widget; int column, row; } permanent[CALC_PERMANENT_WIDGETS];
     unsigned permanent_count;
+    unsigned phone_columns;
     calc_function_selected_fn selected;
     calc_constant_selected_fn constant_selected;
     void *context;
     calc_keypad_plan_t plan;
     calc_key_groups_t groups;
-    bool rpn, layout_dirty;
+    bool rpn, layout_dirty, phone;
 } calc_shortcuts_t;
 
 static gpointer calc_shortcuts_parent_class;
+
+static int calc_shortcuts_key_minimum(calc_shortcuts_t *shortcuts, GtkOrientation orientation)
+{
+    int minimum = 0;
+    for (unsigned i = 0; i < shortcuts->permanent_count; ++i) {
+        int value;
+        gtk_widget_measure(shortcuts->permanent[i].widget, orientation, -1, &value, NULL, NULL, NULL);
+        minimum = MAX(minimum, value);
+    }
+    return minimum;
+}
 
 static void calc_shortcut_clicked(GtkButton *button, gpointer data)
 {
@@ -76,6 +91,31 @@ static void calc_shortcuts_constants(calc_shortcuts_t *shortcuts, calc_keypad_pl
 
 static void calc_shortcuts_place(calc_shortcuts_t *shortcuts, unsigned width, unsigned height)
 {
+    if (shortcuts->phone) {
+        unsigned columns = shortcuts->phone_columns;
+        if (!shortcuts->layout_dirty) return;
+        for (unsigned i = 0; i < shortcuts->permanent_count; ++i)
+            calc_shortcuts_position(shortcuts, shortcuts->permanent[i].widget,
+                (unsigned)shortcuts->permanent[i].column, (unsigned)shortcuts->permanent[i].row);
+        calc_key_groups_stack(shortcuts->keypad, &shortcuts->groups, (calc_keypad_plan_t){0}, shortcuts->rpn);
+        if (columns == CALC_PHONE_KEYPAD_COLUMNS) {
+            for (unsigned i = 0; i < shortcuts->permanent_count; ++i) {
+                int column, row;
+                calc_keypad_cell_t cell;
+                gtk_grid_query_child(shortcuts->keypad, shortcuts->permanent[i].widget, &column, &row, NULL, NULL);
+                if (column >= 0 && row >= 0 &&
+                    calc_keypad_phone_landscape_cell((unsigned)column, (unsigned)row, &cell))
+                    calc_shortcuts_position(shortcuts, shortcuts->permanent[i].widget, cell.column, cell.row);
+            }
+        }
+        for (unsigned i = 0; i < CALC_KEYPAD_EXTRA_KEYS; ++i)
+            gtk_widget_set_visible(shortcuts->buttons[i], false);
+        calc_chooser_set_shortcuts(shortcuts->chooser, 0);
+        calc_help_set_extra_keys(g_object_get_data(G_OBJECT(shortcuts->keypad), "calc-help"), 0);
+        shortcuts->phone_columns = columns;
+        shortcuts->layout_dirty = false;
+        return;
+    }
     calc_keypad_plan_t next = calc_keypad_plan(width, height, shortcuts->plan);
     if (next.left_columns == shortcuts->plan.left_columns && next.top_rows == shortcuts->plan.top_rows &&
         !shortcuts->layout_dirty)
@@ -138,7 +178,6 @@ static void calc_shortcuts_measure(GtkWidget *widget, GtkOrientation orientation
                                   int *natural, int *minimum_baseline, int *natural_baseline)
 {
     calc_shortcuts_t *shortcuts = (calc_shortcuts_t *)widget;
-    (void)for_size;
     int minimum_cell = 0, natural_cell = 0;
     /* The permanent minimum depends on each key, independently of its current row or column. */
     for (unsigned i = 0; i < shortcuts->permanent_count; ++i) {
@@ -148,8 +187,13 @@ static void calc_shortcuts_measure(GtkWidget *widget, GtkOrientation orientation
         minimum_cell = MAX(minimum_cell, child_minimum);
         natural_cell = MAX(natural_cell, child_natural);
     }
+    (void)for_size;
     int base = orientation == GTK_ORIENTATION_HORIZONTAL ? CALC_KEYPAD_COLUMNS : CALC_KEYPAD_ROWS;
-    int gap = orientation == GTK_ORIENTATION_HORIZONTAL ? CALC_KEYPAD_COLUMN_GAP : CALC_KEYPAD_ROW_GAP;
+    if (shortcuts->phone)
+        base = orientation == GTK_ORIENTATION_HORIZONTAL ? (int)shortcuts->phone_columns :
+               shortcuts->phone_columns == CALC_PHONE_KEYPAD_COLUMNS ? CALC_PHONE_KEYPAD_ROWS : CALC_KEYPAD_ROWS;
+    int gap = shortcuts->phone ? CALC_PHONE_KEYPAD_GAP :
+              orientation == GTK_ORIENTATION_HORIZONTAL ? CALC_KEYPAD_COLUMN_GAP : CALC_KEYPAD_ROW_GAP;
     int required = minimum_cell * base + (base - 1) * gap;
     if (minimum)
         *minimum = required;
@@ -244,11 +288,11 @@ GtkWidget *calc_shortcuts_wrap(GtkGrid *keypad, GtkWidget *stack_inspect, GtkWid
         gtk_widget_set_hexpand(button, true);
         gtk_widget_set_vexpand(button, true);
         if (constant) {
-            gtk_widget_set_tooltip_text(button, description->description);
+            calc_header_tooltip(button, description->description);
             g_object_set_data(G_OBJECT(button), "calc-constant", (gpointer)description);
         } else {
             const calc_function_t *function = calc_function_find(key->operation);
-            gtk_widget_set_tooltip_text(button, function->signature);
+            calc_header_tooltip(button, function->signature);
             g_object_set_data(G_OBJECT(button), "calc-function", (gpointer)function);
         }
         g_signal_connect(button, "clicked", G_CALLBACK(calc_shortcut_clicked), shortcuts);
@@ -275,6 +319,40 @@ void calc_shortcuts_set_mode(GtkGrid *keypad, bool rpn)
         gtk_widget_set_visible(shortcuts->groups.stack[0], rpn);
         gtk_widget_set_visible(shortcuts->groups.stack[1], rpn);
     }
+}
+
+/* Reuse every existing control while changing only its responsive geometry policy. */
+void calc_shortcuts_set_phone(GtkGrid *keypad, bool phone)
+{
+    calc_shortcuts_t *shortcuts = keypad ? g_object_get_data(G_OBJECT(keypad), "calc-shortcuts") : NULL;
+    if (!shortcuts || shortcuts->phone == phone) return;
+    shortcuts->phone = phone;
+    shortcuts->phone_columns = CALC_KEYPAD_COLUMNS;
+    shortcuts->layout_dirty = true;
+    gtk_grid_set_column_spacing(keypad, phone ? CALC_PHONE_KEYPAD_GAP : CALC_KEYPAD_COLUMN_GAP);
+    gtk_grid_set_row_spacing(keypad, phone ? CALC_PHONE_KEYPAD_GAP : CALC_KEYPAD_ROW_GAP);
+    gtk_widget_queue_resize(GTK_WIDGET(shortcuts));
+}
+
+/* Update both dimensions together so GTK measures the new arrangement without retaining the old row minimum. */
+void calc_shortcuts_set_phone_size(GtkGrid *keypad, unsigned width, unsigned height)
+{
+    calc_shortcuts_t *shortcuts = keypad ? g_object_get_data(G_OBJECT(keypad), "calc-shortcuts") : NULL;
+    if (!shortcuts || !shortcuts->phone) return;
+    unsigned columns = width > height ? calc_keypad_phone_columns(width,
+        (unsigned)calc_shortcuts_key_minimum(shortcuts, GTK_ORIENTATION_HORIZONTAL)) : CALC_KEYPAD_COLUMNS;
+    if (columns == shortcuts->phone_columns) return;
+    shortcuts->phone_columns = columns;
+    shortcuts->layout_dirty = true;
+    calc_shortcuts_place(shortcuts, width, height);
+    gtk_widget_queue_resize(GTK_WIDGET(shortcuts));
+}
+
+/* Report accepted geometry without exposing the keypad's private storage. */
+unsigned calc_shortcuts_phone_columns(GtkGrid *keypad)
+{
+    calc_shortcuts_t *shortcuts = keypad ? g_object_get_data(G_OBJECT(keypad), "calc-shortcuts") : NULL;
+    return shortcuts && shortcuts->phone ? shortcuts->phone_columns : 0;
 }
 
 /* Function descriptors and widgets share direct priority positions. */

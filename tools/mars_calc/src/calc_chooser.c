@@ -7,6 +7,8 @@
  */
 #include <string.h>
 
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_chooser_internal.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
@@ -17,7 +19,7 @@
 #include "calc_layout_internal.h"
 
 typedef struct {
-    GtkWidget *button, *popover, *search, *list, *argument_row, *arguments, *fixed_arguments, *apply, *signature;
+    GtkWidget *button, *popover, *search, *list, *scroll, *argument_row, *arguments, *fixed_arguments, *apply, *signature;
     calc_function_selected_fn selected;
     calc_constant_selected_fn constant_selected;
     void *context;
@@ -156,7 +158,7 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     chooser->rows = g_new0(GtkListBoxRow *, calc_function_count());
     chooser->button = gtk_menu_button_new();
     gtk_menu_button_set_label(GTK_MENU_BUTTON(chooser->button), "ƒ(x)");
-    gtk_widget_set_tooltip_text(chooser->button, "More functions");
+    calc_header_tooltip(chooser->button, "More functions");
     chooser->popover = gtk_popover_new();
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(box, 12);
@@ -166,7 +168,7 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     chooser->search = gtk_search_entry_new();
     g_object_set(chooser->search, "placeholder-text", "Search functions or mathematical families", NULL);
     gtk_box_append(GTK_BOX(box), chooser->search);
-    GtkWidget *scroll = gtk_scrolled_window_new();
+    GtkWidget *scroll = chooser->scroll = gtk_scrolled_window_new();
     gtk_widget_set_size_request(scroll, 430, 280);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     chooser->list = gtk_list_box_new();
@@ -213,7 +215,7 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     chooser->argument_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(chooser->argument_row), gtk_label_new("Arguments"));
     chooser->arguments = gtk_spin_button_new_with_range(0, 64, 1);
-    gtk_widget_set_tooltip_text(chooser->arguments, "Number of arguments to consume from the RPN stack");
+    calc_header_tooltip(chooser->arguments, "Number of arguments to consume from the RPN stack");
     gtk_box_append(GTK_BOX(chooser->argument_row), chooser->arguments);
     chooser->fixed_arguments = gtk_label_new("");
     gtk_box_append(GTK_BOX(chooser->argument_row), chooser->fixed_arguments);
@@ -231,6 +233,16 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     g_signal_connect(chooser->apply, "clicked", G_CALLBACK(calc_chooser_apply), chooser);
     g_object_set_data_full(G_OBJECT(chooser->button), "calc-chooser", chooser, calc_chooser_free);
     return chooser->button;
+}
+
+/* Keep discovery rows readable inside a phone viewport, with native scrolling for the remaining functions. */
+void calc_chooser_set_phone_size(GtkWidget *widget, unsigned width, unsigned height)
+{
+    calc_chooser_t *chooser = widget ? g_object_get_data(G_OBJECT(widget), "calc-chooser") : NULL;
+    if (!chooser || width < 64) return;
+    gtk_widget_set_size_request(chooser->scroll, (int)MIN(430u, width - 64), width < height ? 240 : 80);
+    gtk_label_set_max_width_chars(GTK_LABEL(chooser->signature), (int)MIN(48u, (width - 64) / 9));
+    gtk_popover_set_has_arrow(GTK_POPOVER(chooser->popover), false);
 }
 
 /* Only RPN needs an explicit operand count for a variable-argument function. */

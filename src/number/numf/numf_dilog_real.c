@@ -8,6 +8,7 @@
  * errors join an absolute enclosure before nearest-even endpoint agreement. For real sources above
  * one this file supplies only the real part; the complex facade owns the imaginary cut contribution.
  * No external numerical implementation supplies values, coefficients or acceptance decisions.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -37,6 +38,17 @@ typedef struct _endpoint_generation_t {
 
 static endpoint_generation_t *endpoint_cache;
 static pthread_mutex_t endpoint_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Endpoint snapshots remain valid throughout normal use; final teardown owns their complete chain. */
+static void __attribute__((destructor(101))) shutdown_endpoint(void)
+{
+    while (endpoint_cache) {
+        endpoint_generation_t *generation = endpoint_cache;
+        endpoint_cache = generation->previous;
+        numf_free(generation->value);
+        free(generation);
+    }
+}
 
 static unsigned length(size_t value)
 {

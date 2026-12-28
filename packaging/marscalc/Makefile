@@ -32,7 +32,7 @@ package: check-tools
 	    package_cflags="$$(dpkg-buildflags --get CFLAGS) $$(dpkg-buildflags --get CPPFLAGS) \
 	        -ffile-prefix-map=$$package_repo=. -fdebug-prefix-map=$$package_repo=."; \
 	    package_ldflags="$$(dpkg-buildflags --get LDFLAGS) -pie"; \
-	    $(MAKE) --no-print-directory DEBUG=0 PREFIX=/usr DATADIR=/usr/share \
+	    $(MAKE) --no-print-directory DEBUG=0 CALC_LINK=static CALC_PHONE_SERVER=0 PREFIX=/usr DATADIR=/usr/share \
 	        BUILD_DIR="$$package_work/numeric" CALC_BUILD_DIR="$$package_work/calculator" \
 	        TMPDIR="$$package_work/tmp" CALC_BUILD_ASSETS=/usr/share/mars/calculator \
 	        RELEASE_OPT_FLAGS="$$package_cflags" LDFLAGS="$$package_ldflags" \

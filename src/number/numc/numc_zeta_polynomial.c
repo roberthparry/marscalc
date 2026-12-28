@@ -10,6 +10,7 @@
  * while their Horner operations retain independently selected working budgets.
  * Endpoint-dependent Horner work still executes on every call. Analytic remainder majorants select the degree;
  * the owning coordinator retains its independently widened agreement rather than weakening its acceptance.
+ * Cached owners are released during late module teardown, after ordinary finalisers finish.
  */
 #include <errno.h>
 #include <limits.h>
@@ -327,7 +328,7 @@ static polynomial_bank_t *acquire(const tail_request_t *request, unsigned *count
     return next;
 }
 
-static void __attribute__((destructor)) shutdown_banks(void)
+static void __attribute__((destructor(101))) shutdown_banks(void)
 {
     release(banks[0]); release(banks[1]);
 }

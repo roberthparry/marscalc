@@ -28,9 +28,8 @@
  * masks, mathematical presentation and DMS formatting are documented by their respective functions.
  * Display preferences do not alter the numerical value or its ownership.
  *
- * Numerical operations do not require GMP, MPFR or MPC. Independent immutable values may be used
- * concurrently. Synchronise mutation or destruction of a shared owning handle, and coordinate changes
- * to the process-wide default precision when several threads depend on it.
+ * Independent immutable values may be used concurrently. Synchronise mutation or destruction of a shared
+ * owning handle, and coordinate changes to the process-wide default precision when several threads depend on it.
  */
 #ifndef MARS_NUMBER_H
 #define MARS_NUMBER_H

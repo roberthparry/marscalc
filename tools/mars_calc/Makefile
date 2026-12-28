@@ -22,6 +22,26 @@ CALC_MEMORY_BUILD_DIR := tools/mars_calc/build/asan
 CALC_MEMORY_FLAGS := -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined
 CALC_MEMORY_FONTCONFIG_DEBUG ?=
 CALC_BIN := $(CALC_BUILD_DIR)/marscalc
+CALC_LINK ?= shared
+CALC_PHONE_SERVER ?= 1
+ifneq ($(CALC_PHONE_SERVER),0)
+ifneq ($(CALC_PHONE_SERVER),1)
+$(error CALC_PHONE_SERVER must be 0 or 1)
+endif
+endif
+CALC_FEATURE_SELECTION := $(CALC_BUILD_DIR)/.features
+CALC_LINK_SELECTION := $(CALC_BUILD_DIR)/.runtime-link
+ifeq ($(CALC_LINK),shared)
+CALC_RUNTIME_LIB := $(MARSNUM_SHARED_LIB)
+CALC_RUNTIME_LOCAL := $(CALC_BUILD_DIR)/$(MARSNUM_SONAME)
+CALC_INSTALL_LIBDIR := $(shell realpath -m -s --relative-to="$(PREFIX)/bin" "$(LIBDIR)")
+CALC_RUNTIME_RPATH := $$ORIGIN:$$ORIGIN/$(CALC_INSTALL_LIBDIR)
+CALC_RUNTIME_FLAGS := -Wl,-rpath,'$(CALC_RUNTIME_RPATH)'
+else ifeq ($(CALC_LINK),static)
+CALC_RUNTIME_LIB := $(MARSNUM_STATIC_LIB)
+else
+$(error CALC_LINK must be shared or static)
+endif
 CALC_CORE_SRCS := tools/mars_calc/src/calc_angles.c tools/mars_calc/src/calc_annotations.c \
     tools/mars_calc/src/calc_catalog.c tools/mars_calc/src/calc_constants.c \
     tools/mars_calc/src/calc_engine.c tools/mars_calc/src/calc_history.c \
@@ -50,6 +70,11 @@ CALC_GUI_SRCS := tools/mars_calc/src/calc_chooser.c tools/mars_calc/src/calc_des
     tools/mars_calc/src/calc_runtime.c tools/mars_calc/src/calc_settings.c tools/mars_calc/src/calc_shortcuts.c \
     tools/mars_calc/src/calc_skin.c tools/mars_calc/src/calc_sound.c tools/mars_calc/src/calc_sound_output.c \
     tools/mars_calc/src/calc_window.c
+ifeq ($(CALC_PHONE_SERVER),1)
+CALC_GUI_SRCS += tools/mars_calc/src/calc_remote.c
+CALC_GUI_CPPFLAGS := -DMARS_CALC_PHONE_SERVER
+CALC_GUI_REMOTE_CHECK := test_calculator_gui_remote
+endif
 CALC_CORE_OBJS := $(patsubst tools/mars_calc/src/%.c,$(CALC_BUILD_DIR)/%.o,$(CALC_CORE_SRCS))
 CALC_GUI_OBJS := $(patsubst tools/mars_calc/src/%.c,$(CALC_BUILD_DIR)/%.o,$(CALC_GUI_SRCS))
 CALC_PRECISION_OBJ := $(BUILD_DIR)/tools/mars_precision.o
@@ -77,6 +102,7 @@ CALC_GUI_HELP_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_help
 CALC_GUI_SOUND_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_sound
 CALC_GUI_SOUND_OUTPUT_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_sound_output
 CALC_GUI_DISPLAY_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_display
+CALC_GUI_REMOTE_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_remote
 CALC_GUIDE_CAPTURE := $(CALC_BUILD_DIR)/tests/gui/capture_calc_guide
 CALC_HELP_CAPTURE := $(CALC_BUILD_DIR)/tools/capture_calc_help
 CALC_HELP_IMAGE := tools/mars_calc/assets/help-usage.png
@@ -91,9 +117,9 @@ CALC_VERIFY_ENV := env -u LOCPATH -u GIO_MODULE_DIR -u GIO_EXTRA_MODULES -u GTK_
     -u GTK_DATA_PREFIX -u GDK_PIXBUF_MODULE_FILE -u GDK_PIXBUF_MODULEDIR -u GSK_RENDERER -u GDK_DISABLE
 
 $(CALC_BUILD_DIR)/generate_calc_functions: tools/mars_calc/tools/generate_calc_functions.c \
-    tools/mars_calc/internal/calc_keypad_internal.h tools/mars_calc/Makefile $(MARSCALC_STATIC_LIB)
+    tools/mars_calc/internal/calc_keypad_internal.h tools/mars_calc/Makefile $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $< $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: regenerate-calculator-functions
 regenerate-calculator-functions: $(CALC_BUILD_DIR)/generate_calc_functions
@@ -102,12 +128,12 @@ regenerate-calculator-functions: $(CALC_BUILD_DIR)/generate_calc_functions
 
 # The calculator owns its headless example dependencies; the README runner consumes this manifest directly.
 .PHONY: calculator-readme-inputs
-calculator-readme-inputs: $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB)
-	@$(if $(strip $(CALC_README_INPUTS)),$(file >$(CALC_README_INPUTS),$(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS)),$(error CALC_README_INPUTS is required))
+calculator-readme-inputs: $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSNUM_STATIC_LIB)
+	@$(if $(strip $(CALC_README_INPUTS)),$(file >$(CALC_README_INPUTS),$(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS)),$(error CALC_README_INPUTS is required))
 
 $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ): | build-temporary
 
-.PHONY: marscalc calculator calculator-run check-calculator-deps check-calculator-native-deps test_calculator clean-calculator \
+.PHONY: marscalc calculator calculator-run check-calculator-deps check-marsnum-native-deps test_calculator clean-calculator \
     install-calculator uninstall-calculator install-marscalc uninstall-marscalc test_calculator_gui calculator-screenshots
 marscalc: calculator
 calculator: $(CALC_BIN)
@@ -134,10 +160,10 @@ export CALC_SNAP_VERSION CALC_SNAP_DIR CALC_SNAP_ROOT CALC_SNAP_BASE CALC_SNAP_E
 
 $(CALC_SNAP_TOOL): $(CALC_SNAP_SRCS) tools/mars_calc/internal/package_marscalc_snap_internal.h \
     tools/mars_calc/internal/release_marscalc_internal.h \
-    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+    src/file/file_hash.c $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_SNAP_SRCS) src/file/file_hash.c \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: snap-marscalc check-marscalc-snap
 snap-marscalc: $(CALC_SNAP_TOOL) $(BUILD_DIR)/tools/package_marscalc_source test_marscalc_release
@@ -162,10 +188,10 @@ export CALC_RELEASE_VERSION CALC_RELEASE_REVISION CALC_RELEASE_DIR CALC_RELEASE_
 export CALC_RELEASE_26_ROOT CALC_RELEASE_26_BUILD_ROOT CALC_RELEASE_JOBS CALC_RELEASE_EPOCH CALC_RELEASE_EXPORTER
 
 $(CALC_RELEASE_TOOL): $(CALC_RELEASE_SRCS) tools/mars_calc/internal/release_marscalc_internal.h \
-    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+    src/file/file_hash.c $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_RELEASE_SRCS) src/file/file_hash.c \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: release-marscalc check-marscalc-release
 release-marscalc: $(CALC_RELEASE_TOOL) $(BUILD_DIR)/tools/package_marscalc_source test_marscalc_release
@@ -174,18 +200,18 @@ release-marscalc: $(CALC_RELEASE_TOOL) $(BUILD_DIR)/tools/package_marscalc_sourc
 check-marscalc-release: $(CALC_RELEASE_TOOL)
 	"$(CALC_RELEASE_TOOL)" --check
 
-$(BUILD_DIR)/tools/test_release_marscalc: tools/mars_calc/tests/packaging/test_release_marscalc.c $(MARSCALC_STATIC_LIB)
+$(BUILD_DIR)/tools/test_release_marscalc: tools/mars_calc/tests/packaging/test_release_marscalc.c $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: test_marscalc_release
 test_marscalc_release: $(BUILD_DIR)/tools/test_release_marscalc $(CALC_RELEASE_TOOL)
 	"$(BUILD_DIR)/tools/test_release_marscalc" "$(abspath $(CALC_RELEASE_TOOL))"
 
 $(BUILD_DIR)/tools/package_marscalc_source: tools/mars_calc/tools/package_marscalc_source.c \
-    src/file/file_hash.c $(MARSCALC_STATIC_LIB)
+    src/file/file_hash.c $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $< src/file/file_hash.c $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $< src/file/file_hash.c $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: source-marscalc
 source-marscalc: $(BUILD_DIR)/tools/package_marscalc_source
@@ -211,10 +237,10 @@ $(CALC_CORE_OBJS) $(CALC_TEST_SUPPORT_OBJ): $(CALC_BUILD_DIR)/%.o: tools/mars_ca
 	@mkdir -p $(@D) $(@D)/.deps
 	$(CC) $(CFLAGS) $(CALC_SANITIZER_FLAGS) $(DEPFLAGS) $(INCLUDES) $(CALC_INCLUDES) -c $< -o $@
 
-$(CALC_GUI_OBJS): $(CALC_BUILD_DIR)/%.o: tools/mars_calc/src/%.c $(CALC_HEADERS) tools/mars_calc/Makefile
+$(CALC_GUI_OBJS): $(CALC_BUILD_DIR)/%.o: tools/mars_calc/src/%.c $(CALC_HEADERS) tools/mars_calc/Makefile $(CALC_FEATURE_SELECTION)
 	+@$(MAKE) --no-print-directory check-calculator-deps
 	@mkdir -p $(@D) $(@D)/.deps
-	$(CC) $(CFLAGS) $(CALC_SANITIZER_FLAGS) $(DEPFLAGS) $(INCLUDES) $(CALC_GTK_CFLAGS) $(CALC_INCLUDES) \
+	$(CC) $(CFLAGS) $(CALC_GUI_CPPFLAGS) $(CALC_SANITIZER_FLAGS) $(DEPFLAGS) $(INCLUDES) $(CALC_GTK_CFLAGS) $(CALC_INCLUDES) \
 	    -DCALC_BUILD_ASSETS='"$(CALC_BUILD_ASSETS)"' \
     -DCALC_INSTALLED_ASSETS='"$(CALC_INSTALLED_ASSETS)"' -I$(CALC_BUILD_DIR) -c $< -o $@
 
@@ -246,9 +272,9 @@ $(CALC_BUILD_DIR)/calc_help.o: $(CALC_BUILD_DIR)/calc_build.h
 
 $(CALC_PRECISION_OBJ): tools/common/mars_precision.h
 
-$(CALC_BUILD_DIR)/tools/generate_calc_click: tools/mars_calc/tools/generate_calc_click.c $(MARSCALC_STATIC_LIB)
+$(CALC_BUILD_DIR)/tools/generate_calc_click: tools/mars_calc/tools/generate_calc_click.c $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: calculator-click-sound
 calculator-click-sound: $(CALC_BUILD_DIR)/tools/generate_calc_click
@@ -265,55 +291,106 @@ $(CALC_ASSETS)/.ready: $(CALC_SHARED_ART) $(CALC_PALETTES) $(CALC_ICON) $(CALC_D
 	$(INSTALL) -m 644 $(CALC_DESKTOP) $(CALC_ASSETS)/
 	@touch $@
 
-$(CALC_BIN): $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB) $(CALC_ASSETS)/.ready
+.PHONY: calculator-link-selection
+calculator-link-selection:
+
+.PHONY: calculator-feature-selection
+calculator-feature-selection:
+
+$(CALC_FEATURE_SELECTION): calculator-feature-selection
+	@mkdir -p $(@D)
+	@printf '%s\n' 'phone_server=$(CALC_PHONE_SERVER)' > $@.tmp
+	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+$(CALC_LINK_SELECTION): calculator-link-selection
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(CALC_LINK)' '$(CALC_RUNTIME_RPATH)' > $@.tmp
+	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
+
+ifeq ($(CALC_LINK),shared)
+$(CALC_RUNTIME_LOCAL): $(MARSNUM_RUNTIME_LIB)
+	@mkdir -p $(@D)
+	ln -sfr "$(MARSNUM_RUNTIME_LIB)" "$@.tmp"
+	mv -Tf "$@.tmp" "$@"
+endif
+
+$(CALC_BIN): $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(CALC_RUNTIME_LIB) $(CALC_RUNTIME_LOCAL) $(CALC_LINK_SELECTION) $(CALC_ASSETS)/.ready tools/mars_calc/Makefile
 	+@$(MAKE) --no-print-directory check-calculator-deps
-	$(CC) $(LDFLAGS) $(CALC_SANITIZER_FLAGS) -o $@ $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -ldl
+	$(CC) $(LDFLAGS) $(CALC_SANITIZER_FLAGS) $(CALC_RUNTIME_FLAGS) -o $@.tmp $(CALC_CORE_OBJS) $(CALC_GUI_OBJS) $(CALC_PRECISION_OBJ) $(CALC_RUNTIME_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -ldl
+	mv -f $@.tmp $@
 
 $(CALC_TEST_DIR)/%.o: tools/mars_calc/tests/%.c $(CALC_HEADERS) $(CALC_TEST_HEADERS) $(TEST_SHARED_HEADERS) tools/mars_calc/Makefile
 	@mkdir -p $(@D) $(@D)/.deps
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INCLUDES) $(CALC_INCLUDES) -Itools/mars_calc/tests -c $< -o $@
 
-# The shared harness uses full file/database support; the GUI itself links only libmarscalc.
+# The shared harness uses full file/database support; the GUI itself links only libmarsnum.
 $(CALC_TEST_BIN): $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ) $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(TEST_COMMON_HELPER_OBJS) $(STATIC_LIB)
 	$(CC) $(LDFLAGS) -Wl,--wrap=fsync,--wrap=rename,--wrap=fwrite,--wrap=fclose,--wrap=fchmodat -o $@ \
 	    $(CALC_TEST_OBJS) $(CALC_TEST_SUPPORT_OBJ) $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(TEST_COMMON_HELPER_OBJS) $(STATIC_LIB) $(LDLIBS) $(if $(filter 1,$(BENCH_REFERENCE_TESTS)),$(REFERENCE_LDLIBS))
 
 $(CALC_GUI_INPUT_TEST): tools/mars_calc/tests/gui/test_calc_settings_input.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-    $(MARSCALC_STATIC_LIB) $(CALC_HEADERS)
+    $(MARSNUM_STATIC_LIB) $(CALC_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(shell pkg-config --cflags x11 gio-unix-2.0) $< \
-	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@ \
+	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@ \
 	    $(shell pkg-config --libs x11 gio-unix-2.0) -ldl
 
 $(CALC_GUI_APPLICATION_TEST): tools/mars_calc/tests/gui/test_calc_application.c $(CALC_CORE_OBJS) \
     $(filter-out $(CALC_BUILD_DIR)/calc_main.o,$(CALC_GUI_OBJS)) $(CALC_PRECISION_OBJ) \
-    $(MARSCALC_STATIC_LIB) $(CALC_HEADERS) $(CALC_ASSETS)/.ready
+    $(MARSNUM_STATIC_LIB) $(CALC_HEADERS) $(CALC_ASSETS)/.ready
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $< $(CALC_CORE_OBJS) \
 	    $(filter-out $(CALC_BUILD_DIR)/calc_main.o,$(CALC_GUI_OBJS)) $(CALC_PRECISION_OBJ) \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -o $@
+
+ifeq ($(CALC_PHONE_SERVER),1)
+$(CALC_GUI_REMOTE_TEST): tools/mars_calc/tests/gui/test_calc_remote.c $(CALC_BUILD_DIR)/calc_remote.o \
+    $(CALC_BUILD_DIR)/calc_header.o $(MARSNUM_STATIC_LIB) $(CALC_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $< \
+	    $(CALC_BUILD_DIR)/calc_remote.o $(CALC_BUILD_DIR)/calc_header.o \
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -o $@
+
+.PHONY: test_calculator_gui_remote
+test_calculator_gui_remote: $(CALC_GUI_REMOTE_TEST)
+	@set -eu; calc_remote_dir=$$(mktemp -d); \
+	    trap 'rm -rf "$$calc_remote_dir"' EXIT; \
+	    mkdir -p "$$calc_remote_dir/marscalc"; \
+	    $(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none G_DEBUG=fatal-warnings \
+	    GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan MARS_CALCULATOR_PHONE_START="$$calc_remote_dir/launcher ; literal" \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 800x600x24 -nolisten tcp' \
+	    "$(CALC_GUI_REMOTE_TEST)" "$$calc_remote_dir/launcher ; literal"; \
+	    $(CALC_VERIFY_ENV) -u MARS_CALCULATOR_PHONE_START GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none \
+	    G_DEBUG=fatal-warnings GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan XDG_CONFIG_HOME="$$calc_remote_dir" \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 800x600x24 -nolisten tcp' \
+	    "$(CALC_GUI_REMOTE_TEST)" "$$calc_remote_dir/marscalc/phone-server-start"
+else
+.PHONY: test_calculator_gui_remote
+test_calculator_gui_remote:
+	@printf '%s\n' 'Phone server launcher is excluded from this build.'
+endif
 
 # This optional real-input fixture owns one virtual display and never changes the user's preferences.
 $(CALC_GUI_HELP_TEST): tools/mars_calc/tests/gui/test_calc_help.c $(CALC_CORE_OBJS) $(CALC_HELP_OBJS) \
-    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB) $(CALC_PRECISION_OBJ) $(CALC_ASSETS)/.ready
+    $(CALC_HEADERS) $(MARSNUM_STATIC_LIB) $(CALC_PRECISION_OBJ) $(CALC_ASSETS)/.ready
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $< \
 	    $(CALC_CORE_OBJS) $(CALC_HELP_OBJS) \
 	    $(CALC_PRECISION_OBJ) \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -o $@
 
 $(CALC_HELP_CAPTURE): tools/mars_calc/tools/capture_calc_help.c $(CALC_CORE_OBJS) $(CALC_HELP_OBJS) \
-    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB) $(CALC_PRECISION_OBJ) $(CALC_ASSETS)/.ready
+    $(CALC_HEADERS) $(MARSNUM_STATIC_LIB) $(CALC_PRECISION_OBJ) $(CALC_ASSETS)/.ready
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $< \
 	    $(CALC_CORE_OBJS) $(CALC_HELP_OBJS) $(CALC_PRECISION_OBJ) \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -o $@
 
 $(CALC_GUI_SOUND_TEST): tools/mars_calc/tests/gui/test_calc_sound.c $(CALC_BUILD_DIR)/calc_sound.o \
-    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB)
+    $(CALC_HEADERS) $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) -Itools/mars_calc/src $(CALC_GTK_CFLAGS) $< $(CALC_BUILD_DIR)/calc_sound.o \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -o $@
 
 $(CALC_GUI_SOUND_OUTPUT_TEST): tools/mars_calc/tests/gui/test_calc_sound_output.c \
     $(CALC_BUILD_DIR)/calc_sound_output.o $(CALC_HEADERS)
@@ -323,14 +400,14 @@ $(CALC_GUI_SOUND_OUTPUT_TEST): tools/mars_calc/tests/gui/test_calc_sound_output.
 	    -Wl,--wrap=g_timeout_add,--wrap=g_timeout_add_seconds,--wrap=g_source_remove $(CALC_GTK_LIBS) -o $@
 
 $(CALC_GUI_DISPLAY_TEST): tools/mars_calc/tests/gui/test_calc_display.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o) \
-    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB) $(CALC_ASSETS)/.ready
+    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o calc_header.o) \
+    $(CALC_HEADERS) $(MARSNUM_STATIC_LIB) $(CALC_ASSETS)/.ready
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) -Itools/mars_calc/src $(CALC_GTK_CFLAGS) $< \
 	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-	    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o) \
+    $(addprefix $(CALC_BUILD_DIR)/,calc_display.o calc_display_scroll.o calc_text_view.o calc_stack_grid.o calc_entry.o calc_fraction_entry.o calc_skin.o calc_header.o) \
 	    -Wl,--wrap=gtk_event_controller_get_current_event_state \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -ldl -o $@
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -ldl -o $@
 
 .PHONY: calculator-help-image
 calculator-help-image: $(CALC_HELP_CAPTURE)
@@ -370,7 +447,7 @@ calculator-infix-image calculator-infix-square-image: $(CALC_HELP_CAPTURE)
 
 # A private D-Bus session also needs a private runtime directory to isolate activated desktop portals.
 test_calculator_gui: calculator $(CALC_GUI_INPUT_TEST) $(CALC_GUI_APPLICATION_TEST) $(CALC_GUI_HELP_TEST) $(CALC_GUI_SOUND_TEST) \
-    $(CALC_GUI_SOUND_OUTPUT_TEST) $(CALC_GUI_DISPLAY_TEST)
+    $(CALC_GUI_SOUND_OUTPUT_TEST) $(CALC_GUI_DISPLAY_TEST) $(CALC_GUI_REMOTE_CHECK)
 	@set -eu; calc_gui_dir=$$(mktemp -d); \
 	    trap 'rm -rf "$$calc_gui_dir"' EXIT; \
 	    $(INSTALL) -d "$$calc_gui_dir/share/applications"; \
@@ -482,11 +559,11 @@ memtest_calculator_gui:
 	    done; exit $$rc
 
 $(CALC_GUIDE_CAPTURE): tools/mars_calc/tests/gui/capture_calc_guide.c $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-    $(CALC_HEADERS) $(MARSCALC_STATIC_LIB)
+    $(CALC_HEADERS) $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $(shell pkg-config --cflags x11) $< \
 	    $(CALC_CORE_OBJS) $(CALC_PRECISION_OBJ) \
-	    $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) $(CALC_GTK_LIBS) \
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) \
 	    $(shell pkg-config --libs x11) -ldl -o $@
 
 .PHONY: calculator-stack-image calculator-stack-space-image
@@ -522,6 +599,11 @@ install-calculator: calculator
 	    "$(DESTDIR)$(CALC_INSTALLED_ASSETS)/css" "$(DESTDIR)$(CALC_INSTALLED_ASSETS)/skins" \
 	    "$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps" "$(DESTDIR)$(DATADIR)/doc/marscalc"
 	$(INSTALL) -m 755 $(CALC_BIN) "$(DESTDIR)$(PREFIX)/bin/marscalc"
+ifeq ($(CALC_LINK),shared)
+	$(INSTALL) -d "$(DESTDIR)$(LIBDIR)"
+	$(INSTALL) -m 755 $(MARSNUM_RUNTIME_LIB) "$(DESTDIR)$(LIBDIR)/$(MARSNUM_SONAME)"
+	ln -sfn $(MARSNUM_SONAME) "$(DESTDIR)$(LIBDIR)/libmarsnum.so"
+endif
 	rm -f "$(DESTDIR)$(DATADIR)/applications/marscalc.desktop"
 	$(INSTALL) -m 644 $(CALC_DESKTOP) "$(DESTDIR)$(DATADIR)/applications/"
 	$(INSTALL) -m 644 $(CALC_ICON) "$(DESTDIR)$(DATADIR)/icons/hicolor/scalable/apps/"

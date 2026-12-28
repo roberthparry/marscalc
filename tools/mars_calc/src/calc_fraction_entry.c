@@ -14,6 +14,8 @@
 #include "calc_engine.h"
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_fraction_internal.h"
+#define MARS_SHARED_CALC_INTERNAL_ACCESS
+#include "calc_header_internal.h"
 #define MARS_CALC_INTERNAL_ACCESS
 #include "calc_fraction_entry_internal.h"
 
@@ -191,7 +193,7 @@ void calc_fraction_key_update(GtkButton *button, GtkTextBuffer *buffer, bool edi
     const char *caption = editing ? (mixed ? "a b/c" : "a/b") : answer_caption;
     gtk_button_set_label(button, caption);
     calc_fraction_key_label(GTK_LABEL(gtk_button_get_child(button)), caption);
-    gtk_widget_set_tooltip_text(GTK_WIDGET(button), editing ? (mixed ?
+    calc_header_tooltip(GTK_WIDGET(button), editing ? (mixed ?
         "Use the entered fields as the whole part and numerator, then enter the denominator (Ctrl+/)" :
         "Enter numerator, a/b, denominator (Ctrl+/)") :
         !g_strcmp0(answer_caption, "Dec") ? "Restore decimal display" :

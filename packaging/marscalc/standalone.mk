@@ -10,7 +10,12 @@ CC := gcc
 AR := ar rcs
 INSTALL ?= install
 PREFIX ?= /usr/local
+LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
+# Downloadable installers embed their numerical runtime; local full-tree builds default to shared linking.
+CALC_LINK ?= static
+# Downloadable source and installer builds never include the private server launcher.
+override CALC_PHONE_SERVER := 0
 ENABLE_UNISTRING ?= 1
 INCLUDES := -I. -Iinclude -Isrc -Isrc/internal -Itools/common
 
@@ -27,26 +32,30 @@ CFLAGS += $(UNISTRING_CFLAGS) -DHAVE_UNISTRING
 endif
 CFLAGS += $(SODIUM_CFLAGS)
 include packaging/number.mk
-MARSCALC_MODULES := array computation diagnostic dictionary format qcomplex qfloat string
-MARSCALC_SUPPORT_SRCS := src/file/file_directory.c src/file/file_info.c src/file/file_ops.c \
+MARSNUM_MODULES := array computation diagnostic dictionary format qcomplex qfloat string
+MARSNUM_SUPPORT_SRCS := src/file/file_directory.c src/file/file_info.c src/file/file_ops.c \
     src/file/file_stream.c src/file/file_text.c
-MARSCALC_SRCS := $(filter-out src/qfloat/qfloat_basic.c src/qfloat/qfloat_tables.c,$(sort $(foreach module,$(MARSCALC_MODULES),$(wildcard src/$(module)/*.c)) $(MARSCALC_SUPPORT_SRCS)))
-MARSCALC_STYLE_OBJ := $(BUILD_DIR)/marscalc/format_numeric_style.o
-MARSCALC_OBJS := $(filter-out $(BUILD_DIR)/format/format_numeric_style.o,$(MARSCALC_SRCS:src/%.c=$(BUILD_DIR)/%.o)) \
-    $(MARSCALC_STYLE_OBJ) $(NUMBER_OBJECTS)
-MARSCALC_STATIC_LIB := $(BUILD_DIR)/libmarscalc.a
-MARSCALC_LDLIBS := $(if $(filter 1,$(ENABLE_UNISTRING)),$(if $(strip $(UNISTRING_LIBS)),$(UNISTRING_LIBS),-lunistring)) \
+MARSNUM_SRCS := $(filter-out src/qfloat/qfloat_basic.c src/qfloat/qfloat_tables.c src/format/format_currency.c,$(sort $(foreach module,$(MARSNUM_MODULES),$(wildcard src/$(module)/*.c)) $(MARSNUM_SUPPORT_SRCS)))
+MARSNUM_STYLE_OBJ := $(BUILD_DIR)/marsnum/format_numeric_style.o
+MARSNUM_OBJS := $(filter-out $(BUILD_DIR)/format/format_numeric_style.o,$(MARSNUM_SRCS:src/%.c=$(BUILD_DIR)/%.o)) \
+    $(MARSNUM_STYLE_OBJ) $(NUMBER_OBJECTS)
+MARSNUM_STATIC_LIB := $(BUILD_DIR)/libmarsnum.a
+MARSNUM_SHARED_LIB := $(BUILD_DIR)/libmarsnum.so
+MARSNUM_SONAME := libmarsnum.so.0
+MARSNUM_RUNTIME_LIB := $(BUILD_DIR)/$(MARSNUM_SONAME)
+MARSNUM_LDLIBS := $(if $(filter 1,$(ENABLE_UNISTRING)),$(if $(strip $(UNISTRING_LIBS)),$(UNISTRING_LIBS),-lunistring)) \
     -lm -pthread $(if $(strip $(SODIUM_LIBS)),$(SODIUM_LIBS),-lsodium)
 CALC_SOURCE_ID := $(strip $(shell cat SOURCE-REVISION 2>/dev/null))
 export CALC_SOURCE_ID
 DEPFLAGS = -MT $@ -MMD -MP -MF $(dir $@).deps/$(subst /,_,$*).d
 
-.PHONY: all build-temporary check-calculator-native-deps test
+.PHONY: all build-temporary check-marsnum-native-deps test marsnum-libs
 all: calculator
+marsnum-libs: $(MARSNUM_STATIC_LIB) $(MARSNUM_SHARED_LIB)
 build-temporary:
 	@mkdir -p "$(TMPDIR)"
 
-check-calculator-native-deps: | build-temporary
+check-marsnum-native-deps: | build-temporary
 	@pkg-config --exists libsodium || { echo 'Install libsodium-dev and pkg-config.' >&2; exit 1; }
 
 $(BUILD_DIR)/%.o: src/%.c Makefile | build-temporary
@@ -57,19 +66,28 @@ $(BUILD_DIR)/tools/mars_precision.o: tools/common/mars_precision.c tools/common/
 	@mkdir -p $(@D) $(@D)/.deps
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INCLUDES) -c $< -o $@
 
-$(MARSCALC_STYLE_OBJ): src/format/format_numeric_style.c Makefile | build-temporary
+$(MARSNUM_STYLE_OBJ): src/format/format_numeric_style.c Makefile | build-temporary
 	@mkdir -p $(@D) $(@D)/.deps
 	$(CC) $(CFLAGS) $(DEPFLAGS) $(INCLUDES) -DMARS_FORMAT_NUMERIC_ONLY -c $< -o $@
 
-$(MARSCALC_STATIC_LIB): Makefile $(NUMBER_LINK_SELECTION) $(MARSCALC_OBJS)
+$(MARSNUM_STATIC_LIB): Makefile $(NUMBER_LINK_SELECTION) $(MARSNUM_OBJS)
 	@mkdir -p $(@D)
 	$(RM) $@.tmp
-	$(AR) $@.tmp $(MARSCALC_OBJS)
+	$(AR) $@.tmp $(MARSNUM_OBJS)
 	mv -f $@.tmp $@
 
-$(BUILD_DIR)/tools/generate_format_colours: tools/generate_format_colours.c $(MARSCALC_STATIC_LIB)
+$(MARSNUM_SHARED_LIB): $(MARSNUM_RUNTIME_LIB)
+	ln -sfn $(MARSNUM_SONAME) $@.tmp
+	mv -Tf $@.tmp $@
+
+$(MARSNUM_RUNTIME_LIB): Makefile $(NUMBER_LINK_SELECTION) $(MARSNUM_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSCALC_STATIC_LIB) $(MARSCALC_LDLIBS) -o $@
+	$(CC) $(LDFLAGS) -shared -Wl,-z,defs -Wl,-soname,$(MARSNUM_SONAME) -o $@.tmp $(MARSNUM_OBJS) $(MARSNUM_LDLIBS)
+	mv -f $@.tmp $@
+
+$(BUILD_DIR)/tools/generate_format_colours: tools/generate_format_colours.c $(MARSNUM_STATIC_LIB)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: regenerate-format-colours
 regenerate-format-colours: $(BUILD_DIR)/tools/generate_format_colours

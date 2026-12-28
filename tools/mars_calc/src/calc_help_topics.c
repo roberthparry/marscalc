@@ -147,8 +147,12 @@ typedef struct {
 
 static const calc_help_section_t topic_0[] = {
     {
-        "Use the title-bar indicators to change entry mode and angle units. Open settings to choose button sounds, the skin and "
-        "working precision.",
+        "Use the title-bar indicators to change entry mode and angle units. "
+#ifdef MARS_CALC_PHONE_SERVER
+        "Click the calculator icon at the top left to start or stop configured iPhone access. "
+        "An outlined icon means access is running; its tooltip shows the action or an error. "
+#endif
+        "Open settings to choose button sounds, the skin and working precision.",
         5, {HELP_RPN, HELP_INFIX, HELP_RAD, HELP_DEG, HELP_COG}
     },
     {
@@ -665,7 +669,7 @@ static GtkWidget *calc_help_precision_demo_new(void)
     GtkWidget *scale = calc_settings_precision_new(1024);
     gtk_widget_set_name(scale, "marscalc-help-precision-slider");
     gtk_widget_set_hexpand(scale, true);
-    gtk_widget_set_tooltip_text(scale, "Practise precision steps and dragging here; your calculator is unchanged");
+    calc_header_tooltip(scale, "Practise precision steps and dragging here; your calculator is unchanged");
     gtk_accessible_update_property(GTK_ACCESSIBLE(scale), GTK_ACCESSIBLE_PROPERTY_LABEL,
                                    "Practice precision slider; does not change calculator precision", -1);
     g_signal_connect_object(scale, "value-changed", G_CALLBACK(calc_help_precision_demo_changed), readout, 0);

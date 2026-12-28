@@ -58,6 +58,23 @@ bool calc_display_restore_session(calc_display_t *display, const calc_t *calcula
 /** @brief Create a display initially showing zero. @return Owned state, or NULL on allocation failure. */
 calc_display_t *calc_display_new(void);
 
+/**
+ * @brief Use the shorter display allocation intended for an automatically reflowing phone keypad.
+ * @param display Borrowed live display; NULL is ignored.
+ * @param phone True for compact phone display heights, false for the desktop heights.
+ * @return Nothing. Values, entry text, presentation and the saved Stack choice are unchanged.
+ * Call only on the GTK main thread; no ownership transfers.
+ */
+void calc_display_set_phone(calc_display_t *display, bool phone);
+
+/**
+ * @brief Enlarge a phone's register viewport when landscape has no title bar.
+ * @param display Borrowed live display; NULL and desktop displays are ignored.
+ * @param landscape True for the expanded landscape register viewport; false restores the portrait viewport.
+ * @return Nothing. Values and stack visibility are retained. Call on the GTK main thread.
+ */
+void calc_display_set_phone_landscape(calc_display_t *display, bool landscape);
+
 /** @brief Release the display and its retained widget reference. @param display Owned state; NULL is accepted. */
 void calc_display_free(calc_display_t *display);
 

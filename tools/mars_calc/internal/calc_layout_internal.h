@@ -5,6 +5,7 @@
  * Chooses additions left of or above the permanent six-column, eight-row keypad using its actual available
  * area. Planning is independent of GTK and numerical state. Callers use the same spacing constants in native
  * widgets, and may retain the preceding plan to avoid oscillation during small resize movements.
+ * The phone arrangement reflows the same permanent cells into twelve columns without changing their operations.
  */
 #if !defined(MARS_SHARED_CALC_INTERNAL_ACCESS) && \
     (!defined(__INTELLISENSE__) || !defined(__INCLUDE_LEVEL__) || __INCLUDE_LEVEL__ > 0)
@@ -12,6 +13,8 @@
 #endif
 #ifndef MARS_CALC_LAYOUT_INTERNAL_H
 #define MARS_CALC_LAYOUT_INTERNAL_H
+
+#include <stdbool.h>
 
 /** @brief Permanent geometry and comfortable optional-key dimensions, in logical pixels. */
 enum {
@@ -50,5 +53,36 @@ calc_keypad_plan_t calc_keypad_plan(unsigned width, unsigned height, calc_keypad
  * @return Number of extra cells, or zero for out-of-range dimensions. No allocation or mutation occurs.
  */
 unsigned calc_keypad_extra_keys(calc_keypad_plan_t plan);
+
+/** @brief Phone keypad spacing and its wide four-row arrangement, in logical pixels and cells. */
+enum {
+    CALC_PHONE_KEYPAD_GAP = 4, /**< Space between neighbouring phone keys. */
+    CALC_PHONE_KEYPAD_COLUMNS = 12, /**< Columns in the wide phone arrangement. */
+    CALC_PHONE_KEYPAD_ROWS = 4 /**< Rows in the wide phone arrangement. */
+};
+
+/** @brief A single value-only keypad position; no widget ownership is represented. */
+typedef struct {
+    unsigned column; /**< Zero-based column. */
+    unsigned row; /**< Zero-based row. */
+} calc_keypad_cell_t;
+
+/**
+ * @brief Choose six or twelve phone columns without making a key narrower than its measured minimum.
+ * @param width Available keypad width in logical pixels.
+ * @param minimum_key_width Largest measured minimum width of a permanent key; zero selects six columns.
+ * @return Twelve when the wide arrangement fits, otherwise six. No allocation occurs; calls are reentrant.
+ */
+unsigned calc_keypad_phone_columns(unsigned width, unsigned minimum_key_width);
+
+/**
+ * @brief Locate a permanent six-column keypad cell in the twelve-column landscape arrangement.
+ * @param column Original column, from zero to five.
+ * @param row Original row, from zero to seven.
+ * @param cell Required output receiving the new position; unchanged on failure.
+ * @return True for a valid cell and output, otherwise false. The mapping preserves every cell exactly once,
+ * keeps the numeric block together and places Enter at the bottom right. No ownership transfers or allocation occur.
+ */
+bool calc_keypad_phone_landscape_cell(unsigned column, unsigned row, calc_keypad_cell_t *cell);
 
 #endif

@@ -6,6 +6,7 @@
  * complex, pending and diagnostic views at fixed compact height, inline and overflow imaginary units,
  * a single bottom scrollbar moving the answer and stack together, answer-only percentage/DMS views,
  * compact standalone/Infix output, real pointer-wheel routing over stack columns and display-wide Shift-wheel handling.
+ * The phone-only fixture checks complete register rows and retained entry/state across orientation changes.
  * Run sequentially in the GUI suite.
  */
 #include <X11/Xlib.h>
@@ -707,10 +708,64 @@ static bool large_integer_answer(calc_display_t *display, calc_t *calculator)
     return ok;
 }
 
+static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget *window)
+{
+    bool ok = calc_action(calculator, "clear") && calc_set_mode(calculator, CALC_RPN);
+    const char *values[] = {"1", "2", "3", "4"};
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) ok = calc_enter(calculator, values[i]) && ok;
+    string_t *before = calc_result_text(calculator);
+    calc_display_set_infix(display, false);
+    calc_display_set_phone(display, true);
+    gtk_widget_add_css_class(window, "phone");
+    gtk_window_set_decorated(GTK_WINDOW(window), false);
+    ok = before && calc_display_show_value(display, calculator, string_c_str(before), CALC_DECIMAL) &&
+         calc_display_show_stack(display, calculator) && ok;
+    calc_display_set_phone_landscape(display, true);
+    gtk_window_set_default_size(GTK_WINDOW(window), 720, 362);
+    settle();
+    GtkWidget *grid = GTK_WIDGET(calc_display_stack_grid(display));
+    GtkWidget *scroll = gtk_widget_get_ancestor(grid, GTK_TYPE_SCROLLED_WINDOW);
+    GtkGrid *column = calc_stack_grid_column(grid, CALC_STACK_VALUES);
+    bool complete = scroll && calc_depth(calculator) == 4;
+    g_print("Phone landscape: %zu registers; viewport %d pixels\n", calc_depth(calculator),
+            scroll ? gtk_widget_get_height(scroll) : 0);
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) {
+        GtkWidget *row = gtk_grid_get_child_at(column, 0, (int)i);
+        graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, 0, 0);
+        bool positioned = row && scroll && gtk_widget_compute_bounds(row, scroll, &bounds);
+        g_print("Phone row %u: %s at %.1f + %.1f\n", i,
+                row && GTK_IS_LABEL(row) ? gtk_label_get_text(GTK_LABEL(row)) : "missing",
+                bounds.origin.y, bounds.size.height);
+        complete = row && GTK_IS_LABEL(row) && !strcmp(gtk_label_get_text(GTK_LABEL(row)), values[i]) &&
+            positioned && bounds.origin.y >= -0.5 &&
+            bounds.origin.y + bounds.size.height <= gtk_widget_get_height(scroll) + 0.5 && complete;
+    }
+    ok = check(complete, "Phone landscape shows all four real registers completely above Ans") && ok;
+    ok = calc_display_set_input(display, "123.5") && ok;
+    calc_display_set_phone_landscape(display, false);
+    gtk_window_set_default_size(GTK_WINDOW(window), 369, 722);
+    settle();
+    ok = check(!strcmp(calc_display_input(display), "123.5") && calc_depth(calculator) == 4,
+               "Portrait restores the stack allocation without changing pending entry or committed registers") && ok;
+    calc_display_set_phone_landscape(display, true);
+    gtk_window_set_default_size(GTK_WINDOW(window), 720, 362);
+    settle();
+    string_t *after = calc_result_text(calculator);
+    ok = check(before && after && !strcmp(string_c_str(before), string_c_str(after)) &&
+               !strcmp(calc_display_input(display), "123.5") && calc_depth(calculator) == 4,
+               "Repeated phone rotation retains the answer, entry and complete RPN stack") && ok;
+    calc_display_set_phone(display, false);
+    gtk_widget_remove_css_class(window, "phone");
+    string_free(before);
+    string_free(after);
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     bool precision_only = argc == 3 && !strcmp(argv[2], "--precision-frames");
-    if (argc != 2 && !precision_only) return 2;
+    bool phone_only = argc == 3 && !strcmp(argv[2], "--phone-layouts");
+    if (argc != 2 && !precision_only && !phone_only) return 2;
     gtk_init();
     calc_t *calculator = calc_new();
     if (!calculator || !calc_set_mode(calculator, CALC_RPN) || !calc_set_precision(calculator, 256)) return 1;
@@ -739,6 +794,10 @@ int main(int argc, char **argv)
     ok = calc_display_show_stack(display, calculator) && ok;
     gtk_window_present(GTK_WINDOW(window));
     settle();
+    if (phone_only) {
+        ok = phone_layouts(display, calculator, window) && ok;
+        goto done;
+    }
     if (precision_only) {
         gtk_window_set_default_size(GTK_WINDOW(window), 1000, 600);
         settle();
@@ -1016,6 +1075,7 @@ int main(int argc, char **argv)
                "The mixed-number key follows entry, cursor edits and Backspace; commits reset it and retain Frac/Dec answers") && ok;
     ok = check(large_integer_answer(display, calculator),
                "Fibonacci at one million is rounded and has complete centred scientific output in X, Ans and Infix") && ok;
+    ok = phone_layouts(display, calculator, window) && ok;
 done:
     gtk_window_destroy(GTK_WINDOW(window));
     calc_display_free(display);

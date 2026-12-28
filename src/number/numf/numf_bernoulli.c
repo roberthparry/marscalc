@@ -6,6 +6,7 @@
  * Later, small finite requests use an enclosed factorial/zeta formula without constructing an
  * unnecessarily large rational. Both paths share native evaluation and preserve process-lifetime
  * cache owners; finite gamma-family consumers never receive mutable storage.
+ * Module shutdown releases the exact owners and every retained finite generation.
  */
 #include <errno.h>
 #include <limits.h>
@@ -38,6 +39,24 @@ typedef struct {
 static pthread_mutex_t coefficient_lock = PTHREAD_MUTEX_INITIALIZER;
 static bernoulli_entry_t *coefficients;
 static size_t coefficient_capacity;
+
+/* Borrowed coefficients keep their full lifetime; final shutdown alone releases their owning roots. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (size_t i = 0; i < coefficient_capacity; ++i) {
+        coefficient_generation_t *generation = coefficients[i].finite;
+        while (generation) {
+            coefficient_generation_t *previous = generation->previous;
+            numf_free(generation->value);
+            free(generation);
+            generation = previous;
+        }
+        num_destroy(&coefficients[i].coefficient);
+    }
+    free(coefficients);
+    coefficients = NULL;
+    coefficient_capacity = 0;
+}
 
 /* Only prime divisors of the theorem's denominator contribute; small native candidates are exact. */
 static bool include_prime(number_t *denominator, size_t prime)

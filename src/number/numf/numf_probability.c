@@ -7,6 +7,7 @@
  * root. Source-capture, arithmetic and elementary-work radii decide final rounding and domain
  * separation; uncertain endpoints request wider original-source captures. No external numerical
  * backend, public intermediate answer or mutable coefficient storage is used.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <fenv.h>
@@ -51,6 +52,15 @@ typedef struct {
 } normal_fixed_t;
 
 static normal_fixed_t *normal_fixed[2];
+
+/* Fixed-radix snapshots retain their publication lifetime and are released only at module shutdown. */
+static void __attribute__((destructor(101))) shutdown_fixed(void)
+{
+    for (size_t i = 0; i < sizeof normal_fixed / sizeof *normal_fixed; ++i) {
+        free(normal_fixed[i]);
+        normal_fixed[i] = NULL;
+    }
+}
 
 /* Cache independently requested fixed-radix views, with retryable first-use publication.
  * Each entry represents its existing growing constant; neither triggers the other's generation. */

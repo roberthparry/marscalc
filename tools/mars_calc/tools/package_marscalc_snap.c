@@ -411,7 +411,7 @@ int main(int argc, char **argv)
     const char *export[] = {exporter, snapshot, version, NULL};
     ok = directory(logs) && exporter && run("source-export.log", export);
     const char *build[] = {
-        "make", "-j2", "install-marscalc",
+        "make", "-j2", "install-marscalc", "CALC_LINK=static", "CALC_PHONE_SERVER=0",
         "/tmp/marscalc-snap/out/library/tools/package_marscalc_source",
         "/tmp/marscalc-snap/out/library/tools/package_marscalc_snap",
         "/tmp/marscalc-snap/out/library/tools/release_marscalc",

@@ -6,6 +6,7 @@
  * the existing reduced-angle contract and Bernoulli coefficient generations. Positive zeta values
  * reuse the normalised reciprocal-power kernel without factorial rescaling. All accepted answers
  * require a conservative rounded error interval; no reference engine supplies numerical values.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <limits.h>
@@ -48,6 +49,51 @@ typedef struct _clausen_order_rows_t {
 static clausen_order_rows_t *row_cache[SERIES_ORDER_LIMIT + 1][2];
 static clausen_order_rows_t *inversion_cache[SERIES_ORDER_LIMIT + 1];
 static pthread_mutex_t row_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Distinct generations own their rows, lower polynomial terms and endpoint factors independently. */
+static void clear_rows(clausen_order_rows_t *generation, size_t lower_count)
+{
+    while (generation) {
+        clausen_order_rows_t *previous = generation->previous;
+        numf_clear(generation->values, generation->count);
+        if (generation->lower)
+            numf_clear(generation->lower, lower_count);
+        free(generation->values);
+        free(generation->lower);
+        numf_free(generation->pole);
+        numf_free(generation->harmonic);
+        free(generation);
+        generation = previous;
+    }
+}
+
+/* All shared coefficient views survive normal calls and ordinary finalisers before this late teardown. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (unsigned order = 0; order <= POSITIVE_CACHE_LIMIT; ++order) {
+        clausen_positive_t *generation = positive_cache[order];
+        positive_cache[order] = NULL;
+        while (generation) {
+            clausen_positive_t *previous = generation->previous;
+            numf_free(generation->value);
+            free(generation);
+            generation = previous;
+        }
+        clausen_endpoint_cache_t *endpoint = endpoint_cache[order];
+        endpoint_cache[order] = NULL;
+        if (endpoint) {
+            numf_clear(endpoint->values, sizeof endpoint->values / sizeof *endpoint->values);
+            free(endpoint);
+        }
+    }
+    for (unsigned order = 0; order <= SERIES_ORDER_LIMIT; ++order) {
+        size_t lower_count = order ? (order - 1) / 2 : 0;
+        clear_rows(row_cache[order][0], lower_count);
+        clear_rows(row_cache[order][1], lower_count);
+        clear_rows(inversion_cache[order], 0);
+        row_cache[order][0] = row_cache[order][1] = inversion_cache[order] = NULL;
+    }
+}
 
 static numf_t *harmonic(unsigned order, size_t working);
 

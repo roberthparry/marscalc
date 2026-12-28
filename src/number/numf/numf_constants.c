@@ -13,6 +13,7 @@
  * generations remain reachable for process lifetime so borrowed views survive concurrent precision growth.
  * Cache hits acquire the published immutable pointer without entering that mutex. Small dyadic paired
  * circular/hyperbolic anchors share that policy; every remaining source bit is evaluated independently.
+ * Final module shutdown releases the generations after ordinary consumers have finished.
  */
 #include <errno.h>
 #include <limits.h>
@@ -57,6 +58,32 @@ static constant_generation_t *atan_quadrant_cache[3 * 17];
 static constant_generation_t *log_cache[769];
 static constant_generation_t *pair_cache[2 * 19 * (8 + 128)];
 static constant_generation_t *exponential_cache[19 * 8];
+
+/* Every predecessor remains valid until module shutdown; none is discarded during precision growth. */
+static void clear_generations(constant_generation_t **slots, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        constant_generation_t *generation = slots[i];
+        slots[i] = NULL;
+        while (generation) {
+            constant_generation_t *previous = generation->previous;
+            numf_clear(generation->values, 2);
+            free(generation);
+            generation = previous;
+        }
+    }
+}
+
+/* Run after ordinary finalisers so their numerical work can still borrow every published generation. */
+static void __attribute__((destructor(101))) shutdown_constants(void)
+{
+    clear_generations(cache, NUMF_CONST_COUNT);
+    clear_generations(atan_cache, sizeof atan_cache / sizeof *atan_cache);
+    clear_generations(atan_quadrant_cache, sizeof atan_quadrant_cache / sizeof *atan_quadrant_cache);
+    clear_generations(log_cache, sizeof log_cache / sizeof *log_cache);
+    clear_generations(pair_cache, sizeof pair_cache / sizeof *pair_cache);
+    clear_generations(exponential_cache, sizeof exponential_cache / sizeof *exponential_cache);
+}
 
 static numf_t *pi_constant(size_t p)
 {

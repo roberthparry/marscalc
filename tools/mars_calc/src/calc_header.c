@@ -9,6 +9,40 @@
 #define MARS_SHARED_CALC_INTERNAL_ACCESS
 #include "calc_header_internal.h"
 
+static bool tooltips_enabled = true;
+static gulong tooltip_map_hook;
+
+static gboolean calc_header_suppress_tooltip(GSignalInvocationHint *hint, guint count,
+                                             const GValue *values, gpointer data)
+{
+    (void)hint; (void)data;
+    if (count) gtk_widget_set_has_tooltip(GTK_WIDGET(g_value_get_object(&values[0])), false);
+    return true;
+}
+
+/* A served process suppresses both application descriptions and GTK-created tooltip widgets. */
+void calc_header_set_tooltips_enabled(bool enabled)
+{
+    tooltips_enabled = enabled;
+    gpointer widget_class = g_type_class_ref(GTK_TYPE_WIDGET);
+    guint signal = g_signal_lookup("map", GTK_TYPE_WIDGET);
+    if (enabled && tooltip_map_hook) {
+        g_signal_remove_emission_hook(signal, tooltip_map_hook);
+        tooltip_map_hook = 0;
+    } else if (!enabled && !tooltip_map_hook) {
+        tooltip_map_hook = g_signal_add_emission_hook(signal, 0, calc_header_suppress_tooltip, NULL, NULL);
+    }
+    g_type_class_unref(widget_class);
+}
+
+/* Preserve descriptive text while keeping every served-app tooltip disabled, including later updates. */
+void calc_header_tooltip(GtkWidget *widget, const char *description)
+{
+    if (!widget) return;
+    gtk_widget_set_tooltip_text(widget, description);
+    if (!tooltips_enabled) gtk_widget_set_has_tooltip(widget, false);
+}
+
 /* Construct the same small native indicator for the title bar and the illustrated guide. */
 GtkWidget *calc_header_indicator_new(const char *caption, bool precision_step)
 {
@@ -27,7 +61,7 @@ GtkWidget *calc_header_menu_new(const char *icon_name, const char *description)
     GtkWidget *button = gtk_menu_button_new();
     gtk_widget_add_css_class(button, "titlebar-menu");
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(button), icon_name);
-    gtk_widget_set_tooltip_text(button, description);
+    calc_header_tooltip(button, description);
     return button;
 }
 

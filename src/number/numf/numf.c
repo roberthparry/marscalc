@@ -2908,8 +2908,9 @@ static __attribute__((noinline)) numf_t *multiply_bounded_owners(const numf_t *l
     const uint64_t *a = left->digits + (left->storage != NUMF_WORDS);
     const uint64_t *b = right->digits + (right->storage != NUMF_WORDS);
     /* Equal stored magnitudes share the square kernel even when the public operands
-     * own separate snapshots. The bounded comparison also applies to opposite signs. */
-    if (a != b && left->count == right->count && a[0] == b[0] && a[left->count - 1] == b[right->count - 1] &&
+     * own separate snapshots. Zero has no significand words to compare. */
+    if (a != b && left->count && left->count == right->count && a[0] == b[0] &&
+        a[left->count - 1] == b[right->count - 1] &&
         !memcmp(a, b, left->count * sizeof *a)) b = a;
     size_t count = num_integer_product_span(product, a, left->count, b, right->count);
     return count == SIZE_MAX ? NULL :

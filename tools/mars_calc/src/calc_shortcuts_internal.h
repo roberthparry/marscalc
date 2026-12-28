@@ -41,6 +41,32 @@ GtkWidget *calc_shortcuts_wrap(GtkGrid *keypad, GtkWidget *stack_inspect, GtkWid
 void calc_shortcuts_set_mode(GtkGrid *keypad, bool rpn);
 
 /**
+ * @brief Select automatic phone reflow of the permanent keys instead of additional desktop shortcuts.
+ * @param keypad Borrowed grid initialised by calc_shortcuts_wrap(); invalid grids are ignored.
+ * @param phone True for six portrait columns or twelve landscape columns, chosen from available space.
+ * @return Nothing. Existing widgets, callbacks and numerical values are retained. Call on the GTK main thread.
+ */
+void calc_shortcuts_set_phone(GtkGrid *keypad, bool phone);
+
+/**
+ * @brief Reflow phone keys before GTK measures a changed viewport.
+ * @param keypad Borrowed grid initialised by calc_shortcuts_wrap(); other grids are ignored.
+ * @param width Available keypad width in logical pixels, excluding surrounding padding.
+ * @param height Available viewport height in logical pixels, used to distinguish portrait from landscape.
+ * @return Nothing. Changes geometry only and retains all widget ownership. Non-phone grids are unchanged.
+ * Call on the GTK main thread before resizing the window.
+ */
+void calc_shortcuts_set_phone_size(GtkGrid *keypad, unsigned width, unsigned height);
+
+/**
+ * @brief Report the phone arrangement accepted by the native keypad.
+ * @param keypad Borrowed grid initialised by calc_shortcuts_wrap().
+ * @return Six or twelve for a phone keypad; zero for other or uninitialised grids. No ownership transfers.
+ * Call on the GTK main thread after selecting the viewport size.
+ */
+unsigned calc_shortcuts_phone_columns(GtkGrid *keypad);
+
+/**
  * @brief Borrow an optional button by priority position for native input integration and widget checks.
  * @param keypad Borrowed grid initialised by calc_shortcuts_wrap(). @param index Zero-based shortcut position.
  * @return Borrowed button, or NULL for an uninitialised grid or invalid index. Valid for the wrapper's lifetime;

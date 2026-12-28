@@ -9,6 +9,7 @@
  * distances and retains its successive-precision agreement policy; no reference engine supplies digits.
  * Private real work omits its known zero imaginary coordinate until final publication. Real and
  * Cartesian inputs therefore share one recurrence without redundant zero arithmetic or owners.
+ * Cached owners are released during late module teardown, after ordinary finalisers finish.
  */
 #include <errno.h>
 #include <limits.h>
@@ -611,7 +612,7 @@ static numc_dirichlet_t *shifted_acquire(const numc_zeta_pair_t *source, const n
     return numc_dirichlet_acquire(source, &point, count, working);
 }
 
-static void __attribute__((destructor)) shifted_shutdown(void)
+static void __attribute__((destructor(101))) shifted_shutdown(void)
 {
     for (unsigned slot = 0; slot < 2; ++slot)
         for (unsigned way = 0; way < 2; ++way) numc_dirichlet_release(shifted_banks[slot][way]);

@@ -6,6 +6,7 @@
  * shifted-power banks as zeta. A bounded high-precision work cache retains checked sums and their radii;
  * original captures and the coordinator's final wider decisions remain required. Analytic tail majorants feed
  * final component rounding and independent wider agreement. Selected qualification is recorded separately.
+ * Cached owners are released during late module teardown, after ordinary finalisers finish.
  */
 #include <errno.h>
 #include <limits.h>
@@ -109,7 +110,7 @@ static void cache_save(const numf_t *const sources[3][2], bool real, size_t work
     cache_clear(&next); errno = saved;
 }
 
-static void __attribute__((destructor)) cache_shutdown(void)
+static void __attribute__((destructor(101))) cache_shutdown(void)
 {
     cache_clear(work_cache); cache_clear(work_cache + 1);
 }

@@ -141,6 +141,7 @@ static const calc_help_topic_t topics[CALC_HELP_TOPIC_COUNT] = {
 struct _calc_help_t {
     GtkApplicationWindow *parent;
     GtkWidget *button, *guide, *about, *stack, *search, *empty, *reference, *reference_intro, *image;
+    GtkWidget *navigation_body, *navigation;
     GtkWidget *pages[G_N_ELEMENTS(topics)];
     GtkWidget *topic_bodies[G_N_ELEMENTS(topics)];
     GSimpleAction *actions[3];
@@ -148,9 +149,83 @@ struct _calc_help_t {
     GWeakRef search_ref, reference_ref, keypad_ref;
     bool rpn, degrees;
     unsigned extra;
+    unsigned phone_width, phone_height;
     char *query;
     string_t *details;
 };
+
+static void calc_help_phone_contents(GtkWidget *widget, calc_help_t *help);
+
+static void calc_help_phone_tab_changed(GObject *object, GParamSpec *property, gpointer data)
+{
+    (void)object; (void)property;
+    calc_help_t *help = data;
+    calc_help_phone_contents(gtk_window_get_child(GTK_WINDOW(help->about)), help);
+}
+
+static void calc_help_phone_contents(GtkWidget *widget, calc_help_t *help)
+{
+    /* The small About tree is adapted at construction and tab changes, never during painting or calculations. */
+    if (GTK_IS_LABEL(widget)) {
+        gtk_label_set_wrap(GTK_LABEL(widget), true);
+        gtk_label_set_wrap_mode(GTK_LABEL(widget), PANGO_WRAP_WORD_CHAR);
+        unsigned available = MIN(480u, help->phone_width - 16);
+        gtk_label_set_max_width_chars(GTK_LABEL(widget), (int)MAX(12u, (available - 48) / 18));
+    }
+    if (GTK_IS_IMAGE(widget)) gtk_image_set_pixel_size(GTK_IMAGE(widget), 64);
+    if (GTK_IS_STACK(widget)) {
+        gtk_widget_set_size_request(widget, -1, 100);
+        gtk_stack_set_hhomogeneous(GTK_STACK(widget), false);
+        gtk_stack_set_vhomogeneous(GTK_STACK(widget), false);
+        if (!g_object_get_data(G_OBJECT(widget), "calc-phone-tabs")) {
+            g_signal_connect(widget, "notify::visible-child", G_CALLBACK(calc_help_phone_tab_changed), help);
+            g_object_set_data(G_OBJECT(widget), "calc-phone-tabs", GINT_TO_POINTER(1));
+        }
+    }
+    if (GTK_IS_BOX(widget)) gtk_box_set_spacing(GTK_BOX(widget), MIN(6, gtk_box_get_spacing(GTK_BOX(widget))));
+    if (GTK_IS_TEXT_VIEW(widget)) gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(widget), GTK_WRAP_WORD_CHAR);
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        calc_help_phone_contents(child, help);
+}
+
+static void calc_help_phone_window(calc_help_t *help, GtkWidget *window)
+{
+    if (!window || !help->phone_width) return;
+    gtk_widget_add_css_class(window, "phone");
+    if (window == help->about) calc_help_phone_contents(gtk_window_get_child(GTK_WINDOW(window)), help);
+    if (!g_object_get_data(G_OBJECT(window), "calc-phone-scroll")) {
+        GtkWidget *child = gtk_window_get_child(GTK_WINDOW(window));
+        if (child) {
+            g_object_ref(child);
+            gtk_window_set_child(GTK_WINDOW(window), NULL);
+            GtkWidget *scroll = gtk_scrolled_window_new();
+            gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+            gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroll), child);
+            gtk_window_set_child(GTK_WINDOW(window), scroll);
+            g_object_unref(child);
+            g_object_set_data(G_OBJECT(window), "calc-phone-scroll", scroll);
+        }
+    }
+    unsigned width = help->phone_width - 16, height = help->phone_height - 16;
+    if (window == help->about) { width = MIN(480u, width); height = MIN(480u, height); }
+    gtk_window_set_default_size(GTK_WINDOW(window), (int)width, (int)height);
+}
+
+/* Keep all auxiliary windows inside the phone without changing the calculator or the selected help page. */
+void calc_help_set_phone_size(calc_help_t *help, unsigned width, unsigned height)
+{
+    if (!help || width < 320 || height < 240) return;
+    help->phone_width = width;
+    help->phone_height = height;
+    if (help->navigation) {
+        bool portrait = width < height;
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(help->navigation_body),
+                                       portrait ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
+        gtk_widget_set_size_request(help->navigation, portrait ? -1 : 150, portrait ? 96 : -1);
+    }
+    calc_help_phone_window(help, help->guide);
+    calc_help_phone_window(help, help->about);
+}
 
 static const char *calc_help_topic_title(unsigned index, bool rpn)
 {
@@ -259,7 +334,7 @@ static GtkWidget *calc_help_shortcut_key(const calc_help_shortcut_t *shortcut, c
     char *description = g_strdup_printf("UK key: %s above %s; use %s", shortcut->upper, shortcut->lower,
                                         shifted ? shortcut->upper : shortcut->lower);
     gtk_accessible_update_property(GTK_ACCESSIBLE(key), GTK_ACCESSIBLE_PROPERTY_LABEL, description, -1);
-    gtk_widget_set_tooltip_text(key, description);
+    calc_header_tooltip(key, description);
     g_free(description);
     return key;
 }
@@ -366,7 +441,7 @@ static void calc_help_guide(calc_help_t *help)
     gtk_widget_set_name(help->search, "marscalc-help-search");
     g_object_set(help->search, "placeholder-text", "Search help and function names", NULL);
     gtk_box_append(GTK_BOX(outer), help->search);
-    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+    GtkWidget *body = help->navigation_body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
     gtk_widget_set_vexpand(body, true);
     gtk_box_append(GTK_BOX(outer), body);
     help->stack = gtk_stack_new();
@@ -376,7 +451,7 @@ static void calc_help_guide(calc_help_t *help)
     gtk_widget_set_hexpand(help->stack, true);
     GtkWidget *sidebar = gtk_stack_sidebar_new();
     gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), GTK_STACK(help->stack));
-    GtkWidget *navigation = gtk_scrolled_window_new();
+    GtkWidget *navigation = help->navigation = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(navigation), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(navigation), false);
     gtk_widget_set_size_request(navigation, 250, -1);
@@ -418,6 +493,7 @@ static void calc_help_guide(calc_help_t *help)
         gtk_stack_add_titled(GTK_STACK(help->stack), container, topics[i].id, calc_help_topic_title(i, help->rpn));
     }
     g_signal_connect(help->search, "search-changed", G_CALLBACK(calc_help_search), help);
+    if (help->phone_width) calc_help_set_phone_size(help, help->phone_width, help->phone_height);
 }
 
 static void calc_help_open(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -481,7 +557,7 @@ static void calc_help_about(GSimpleAction *action, GVariant *parameter, gpointer
         gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(help->about), "Mars Desktop Calculator");
         gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(help->about), CALC_BUILD_ID);
         gtk_about_dialog_set_comments(GTK_ABOUT_DIALOG(help->about),
-                                      "Native desktop scientific calculator powered by libmarscalc.\nRPN and Infix entry.");
+                                      "Native desktop scientific calculator powered by libmarsnum.\nRPN and Infix entry.");
         gtk_about_dialog_set_copyright(GTK_ABOUT_DIALOG(help->about),
                                        "Copyright © 2026 Rob Parry");
         const char *authors[] = {"Rob Parry", NULL};
@@ -500,6 +576,7 @@ static void calc_help_about(GSimpleAction *action, GVariant *parameter, gpointer
             gtk_widget_remove_css_class(tabs, "linked");
         }
     }
+    calc_help_phone_window(help, help->about);
     GtkWidget *tabs = calc_help_about_tabs(GTK_WINDOW(help->about));
     GtkWidget *active = tabs ? calc_help_about_active_tab(tabs) : NULL;
     if (active) gtk_window_set_focus(GTK_WINDOW(help->about), active);
@@ -542,7 +619,7 @@ calc_help_t *calc_help_new(GtkApplicationWindow *parent)
     char *executable = NULL;
     if (link) file_read_link(link, &executable);
     help->details = fmt_string("Mars Desktop Calculator\nBuild: {build}\nExecutable: {executable}\n"
-                                "GTK: {major}.{minor}.{micro}\nNumerical engine: MARS (libmarscalc)\n"
+                                "GTK: {major}.{minor}.{micro}\nNumerical engine: MARS (libmarsnum)\n"
                                 "Arithmetic: exact integers and fractions; multiprecision real and complex values\n"
                                 "Help and calculations work offline.", FMT(build, CALC_BUILD_ID),
                                 FMT(executable, executable ? executable : "unavailable"),

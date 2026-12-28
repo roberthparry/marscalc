@@ -4,7 +4,7 @@
  *
  * The calculator window binds capture-phase press handlers and a scoped accessibility activation hook to
  * its keypad, including resizing additions. The keypad owns this state. Desktop audio is prepared when
- * enabled and is never required by libmarscalc or numerical calculations. All calls belong to the GTK main
+ * enabled and is never required by libmarsnum or numerical calculations. All calls belong to the GTK main
  * thread. No sound process, connection setup, file read or intentional delay occurs on a key press.
  */
 #if !defined(MARS_CALC_INTERNAL_ACCESS) && \

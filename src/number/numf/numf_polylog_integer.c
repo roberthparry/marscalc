@@ -5,6 +5,7 @@
  * Degree banks separate short and long series, while precision growth retains all previously borrowed
  * generations. Native binary powering supplies every coefficient; powers of two use exact scaling.
  * This private real-coefficient module contains no complex storage or numerical reference dependency.
+ * Cached owners remain valid for normal consumers and are released during final module shutdown.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -31,6 +32,31 @@ static polylog_coefficients_t *banks[4097][16];
 static pthread_mutex_t bank_lock = PTHREAD_MUTEX_INITIALIZER;
 static polylog_coefficients_t *lower_banks[4097];
 static pthread_mutex_t lower_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Every row owns its values independently of older borrowed generations. */
+static void clear_generations(polylog_coefficients_t *generation)
+{
+    while (generation) {
+        polylog_coefficients_t *previous = generation->previous;
+        numf_clear(generation->values, generation->count);
+        free(generation->values);
+        free(generation);
+        generation = previous;
+    }
+}
+
+/* End shared coefficient lifetimes only after ordinary consumers and their finalisers finish. */
+static void __attribute__((destructor(101))) shutdown_coefficients(void)
+{
+    for (size_t order = 0; order < sizeof lower_banks / sizeof *lower_banks; ++order) {
+        clear_generations(lower_banks[order]);
+        lower_banks[order] = NULL;
+        for (unsigned bank = 0; bank < 16; ++bank) {
+            clear_generations(banks[order][bank]);
+            banks[order][bank] = NULL;
+        }
+    }
+}
 
 /* Coefficients are borrowed immutably; every persistent owner escapes any enclosing work region. */
 const numf_t *const *numf_polylog_integer_coefficients(unsigned order, size_t working, size_t count)
