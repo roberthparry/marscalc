@@ -4,7 +4,8 @@
  *
  * Reads the maintained viewer and gesture fixtures with the file module, then evaluates the original
  * handlers in an isolated JavaScriptCore context. Touch sequences check taps, swipes, repaint-retargeted
- * releases, mobile keyboard focus and unobscured panel geometry without a network server, GPU or browser profile.
+ * releases, mobile keyboard focus, unobscured panel geometry and complete landscape width without a network
+ * server, GPU or browser profile.
  * JavaScriptCore is an optional verification runtime loaded dynamically; neither the calculator nor ordinary
  * controller tests require it.
  */
@@ -32,7 +33,8 @@ int main(int argc, char **argv)
 {
     bool viewport = argc == 4 && !strcmp(argv[3], "--viewport");
     bool version = argc == 4 && !strcmp(argv[3], "--version");
-    if (argc != 3 && !viewport && !version) return 2;
+    bool layout = argc == 4 && !strcmp(argv[3], "--layout");
+    if (argc != 3 && !viewport && !version && !layout) return 2;
     void *runtime = dlopen("libjavascriptcoregtk-6.0.so.1", RTLD_NOW | RTLD_LOCAL);
     if (!runtime) {
         fputs("SKIP: Optional JavaScriptCore GTK runtime is unavailable\n", stderr);
@@ -45,10 +47,12 @@ int main(int argc, char **argv)
     char *(*value_text)(gpointer) = dlsym(runtime, "jsc_value_to_string");
     if (!create || !evaluate || !exception || !exception_text || !value_text) return 2;
     string_t *page = read_source(argv[1]), *script = read_source(argv[2]);
-    const char *begin_marker = version ? "        function viewerUpdateNeeded(revision) {" :
+    const char *begin_marker = layout ? "        function calculatorSize(main, landscape) {" :
+                               version ? "        function viewerUpdateNeeded(revision) {" :
                                viewport ? "        function installCoordinates(remote) {" :
                                           "        function installKeyboardEvents(remote) {";
-    const char *end_marker = version ? "\n        function showStatus(message) {" :
+    const char *end_marker = layout ? "\n        function layoutCalculator() {" :
+                             version ? "\n        function showStatus(message) {" :
                              viewport ? "\n        function installKeyboardEvents(remote) {" :
                                         "\n        function layoutCalculator() {";
     const char *start = page ? strstr(string_c_str(page), begin_marker) : NULL;

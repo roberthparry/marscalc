@@ -165,12 +165,12 @@ static void calc_display_layout(calc_display_t *display)
     gtk_accessible_update_property(GTK_ACCESSIBLE(display->entry_header), GTK_ACCESSIBLE_PROPERTY_LABEL,
         display->mode == CALC_DISPLAY_ERROR ? "Calculation error" :
         display->mode == CALC_DISPLAY_RESULT ? "Answer" : "Pending entry", -1);
-    gtk_widget_set_size_request(display->scroll, -1, CALC_ANSWER_HEIGHT);
+    gtk_widget_set_size_request(display->scroll, -1, display->phone ? 40 : CALC_ANSWER_HEIGHT);
     gtk_widget_set_size_request(display->stack_scroll, -1, grid ?
         (display->phone ? (display->phone_landscape ? 88 : 96) : 156) : -1);
     gtk_widget_set_size_request(display->root, -1, -1);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(display->root), -1);
-    int height = (display->phone ? (grid ? (display->phone_landscape ? 156 : 176) : 80) :
+    int height = (display->phone ? (grid ? (display->phone_landscape ? 148 : 176) : 80) :
                   (grid ? CALC_STACK_HEIGHT : CALC_SINGLE_HEIGHT)) - 2;
     gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(display->root), height);
     gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(display->root), height);
@@ -181,9 +181,9 @@ static void calc_display_layout(calc_display_t *display)
     gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(display->view), display->mode == CALC_DISPLAY_INPUT);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(display->scroll),
                                   GTK_POLICY_EXTERNAL, GTK_POLICY_AUTOMATIC);
-    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(display->stack_scroll), display->phone_landscape);
+    gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(display->stack_scroll), display->phone);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(display->stack_scroll),
-        GTK_POLICY_NEVER, grid && (display->phone_landscape || display->stack_depth > 4) ?
+        GTK_POLICY_NEVER, grid && (display->phone || display->stack_depth > 4) ?
         GTK_POLICY_AUTOMATIC : GTK_POLICY_NEVER);
     gtk_widget_set_visible(display->stack_scroll, grid);
     gtk_widget_set_visible(display->answer_separator, grid);
@@ -351,6 +351,8 @@ static gboolean calc_display_scroll_bottom(GtkWidget *widget, GdkFrameClock *clo
         GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(display->stack_scroll));
         gtk_adjustment_set_value(adjustment, gtk_adjustment_get_upper(adjustment) -
                                              gtk_adjustment_get_page_size(adjustment));
+        /* A range callback can set the value during allocation, before the viewport applies its new offset. */
+        gtk_widget_queue_allocate(gtk_widget_get_parent(display->stack_rows));
     }
     display->scroll_to_bottom = false;
     display->scroll_tick = 0;

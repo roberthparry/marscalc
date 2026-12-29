@@ -6,7 +6,8 @@
  * complex, pending and diagnostic views at fixed compact height, inline and overflow imaginary units,
  * a single bottom scrollbar moving the answer and stack together, answer-only percentage/DMS views,
  * compact standalone/Infix output, real pointer-wheel routing over stack columns and display-wide Shift-wheel handling.
- * The phone-only fixture checks complete register rows and retained entry/state across orientation changes.
+ * The phone-only fixture checks complete complex register rows, useful digit capacity and retained entry/state
+ * across orientation changes. MARS_CALCULATOR_DISPLAY_IMAGES optionally captures its native display views.
  * Run sequentially in the GUI suite.
  */
 #include <X11/Xlib.h>
@@ -708,6 +709,107 @@ static bool large_integer_answer(calc_display_t *display, calc_t *calculator)
     return ok;
 }
 
+static bool phone_display_image(GtkWidget *widget, const char *orientation)
+{
+    const char *directory = g_getenv("MARS_CALCULATOR_DISPLAY_IMAGES");
+    if (!directory) return true;
+    string_t *path = fmt_string("{directory}/phone-{orientation}.png", FMT(directory), FMT(orientation));
+    GdkPaintable *paintable = gtk_widget_paintable_new(widget);
+    GtkSnapshot *snapshot = gtk_snapshot_new();
+    gdk_paintable_snapshot(paintable, snapshot, gtk_widget_get_width(widget), gtk_widget_get_height(widget));
+    GskRenderNode *node = gtk_snapshot_free_to_node(snapshot);
+    GskRenderer *renderer = gtk_native_get_renderer(gtk_widget_get_native(widget));
+    GdkTexture *texture = node && renderer ? gsk_renderer_render_texture(renderer, node, NULL) : NULL;
+    bool ok = path && texture && gdk_texture_save_to_png(texture, string_c_str(path));
+    g_clear_object(&texture);
+    if (node) gsk_render_node_unref(node);
+    g_object_unref(paintable);
+    string_free(path);
+    return ok;
+}
+
+static bool phone_complex_layouts(calc_display_t *display, calc_t *calculator, GtkWidget *window)
+{
+    const char *values[] = {"1", "2", "1.975385188166635379076458867456848049981085890348470173203",
+                           "1.975385188166635379076458867456848049981085890348470173203"
+                           "+43.32707328091499951949612216540680578264566837183687144688i"};
+    bool ok = calc_action(calculator, "clear") && calc_set_precision(calculator, 192);
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) ok = calc_enter(calculator, values[i]) && ok;
+    string_t *stored = calc_result_text(calculator);
+    string_t *canonical = calc_result_present(calculator, CALC_DECIMAL);
+    ok = canonical && calc_display_show_value(display, calculator, string_c_str(canonical), CALC_DECIMAL) &&
+         calc_display_show_stack(display, calculator) && ok;
+    GtkWidget *editor = calc_display_editor(display);
+    GtkWidget *grid = GTK_WIDGET(calc_display_stack_grid(display));
+    GtkWidget *scroll = gtk_widget_get_ancestor(grid, GTK_TYPE_SCROLLED_WINDOW);
+    GtkGrid *column = calc_stack_grid_column(grid, CALC_STACK_VALUES);
+    for (unsigned landscape = 0; landscape < 2; ++landscape) {
+        calc_display_set_phone_landscape(display, landscape != 0);
+        gtk_window_set_default_size(GTK_WINDOW(window), landscape ? 800 : 369, landscape ? 360 : 722);
+        settle();
+        bool complete = calc_depth(calculator) == 4;
+        for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) {
+            GtkWidget *row = gtk_grid_get_child_at(column, 0, (int)i);
+            graphene_rect_t bounds;
+            complete = row && gtk_widget_compute_bounds(row, scroll, &bounds) && bounds.origin.y >= -0.5 &&
+                       bounds.origin.y + bounds.size.height <= gtk_widget_get_height(scroll) + 0.5 && complete;
+            if (i == 3) complete = row && pango_layout_get_line_count(gtk_label_get_layout(GTK_LABEL(row))) == 2 &&
+                                   complete;
+        }
+        ok = check(complete && answer_centred(editor), landscape ?
+                   "Landscape shows all four registers and both complex X/Ans lines without vertical clipping" :
+                   "Portrait shows all four registers and both complex X/Ans lines without vertical clipping") && ok;
+        if (!landscape) {
+            PangoLayout *digits = gtk_widget_create_pango_layout(editor, "12345678901234567890123456789012345678");
+            int width = 0;
+            pango_layout_get_pixel_size(digits, &width, NULL);
+            GdkRectangle visible;
+            gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(editor), &visible);
+            g_print("Phone answer digit capacity: 38 digits need %d pixels; available %d\n", width, visible.width);
+            ok = check(width <= visible.width, "Portrait answer displays at least 38 ordinary decimal digits across") && ok;
+            g_object_unref(digits);
+        }
+        ok = phone_display_image(calc_display_widget(display), landscape ? "landscape" : "portrait") && ok;
+    }
+    string_t *after = calc_result_text(calculator);
+    ok = check(stored && after && !strcmp(string_c_str(stored), string_c_str(after)),
+               "Compact phone typography and rotation preserve every stored and copied digit") && ok;
+    bool filled = calc_action(calculator, "clear");
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) filled = calc_enter(calculator, values[3]) && filled;
+    filled = canonical && calc_display_show_value(display, calculator, string_c_str(canonical), CALC_DECIMAL) &&
+             calc_display_show_stack(display, calculator) && filled;
+    grid = calc_display_stack_grid(display);
+    scroll = gtk_widget_get_ancestor(grid, GTK_TYPE_SCROLLED_WINDOW);
+    for (unsigned landscape = 0; landscape < 2; ++landscape) {
+        calc_display_set_phone_landscape(display, landscape != 0);
+        gtk_window_set_default_size(GTK_WINDOW(window), landscape ? 800 : 369, landscape ? 360 : 722);
+        settle();
+        GtkAdjustment *vertical = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(scroll));
+        GtkPolicyType policy;
+        gtk_scrolled_window_get_policy(GTK_SCROLLED_WINDOW(scroll), NULL, &policy);
+        column = calc_stack_grid_column(grid, CALC_STACK_VALUES);
+        GtkWidget *last = gtk_grid_get_child_at(column, 0, 3);
+        graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, 0, 0);
+        bool accessible = last && gtk_widget_compute_bounds(last, scroll, &bounds) && bounds.origin.y >= -0.5 &&
+                          bounds.origin.y + bounds.size.height <= gtk_widget_get_height(scroll) + 0.5;
+        g_print("Complex overflow %s: filled=%d policy=%d value=%g upper=%g page=%g; X %.1f + %.1f in %d\n",
+                landscape ? "landscape" : "portrait", filled, policy, gtk_adjustment_get_value(vertical),
+                gtk_adjustment_get_upper(vertical), gtk_adjustment_get_page_size(vertical),
+                bounds.origin.y, bounds.size.height, gtk_widget_get_height(scroll));
+        ok = check(filled && policy == GTK_POLICY_AUTOMATIC &&
+                   gtk_adjustment_get_upper(vertical) > gtk_adjustment_get_page_size(vertical) &&
+                   gtk_adjustment_get_value(vertical) > 0 && accessible,
+                   landscape ? "Four complex landscape registers scroll while keeping the complete X value visible" :
+                               "Four complex portrait registers scroll while keeping the complete X value visible") && ok;
+        ok = phone_display_image(calc_display_widget(display),
+                                 landscape ? "landscape-complex" : "portrait-complex") && ok;
+    }
+    string_free(after);
+    string_free(canonical);
+    string_free(stored);
+    return ok;
+}
+
 static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget *window)
 {
     bool ok = calc_action(calculator, "clear") && calc_set_mode(calculator, CALC_RPN);
@@ -794,6 +896,7 @@ static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget
                !strcmp(calc_display_input(display), long_entry),
                "Horizontal mobile entry drags pan the shared display without selecting or changing text") && ok;
     g_object_unref(controllers);
+    ok = phone_complex_layouts(display, calculator, window) && ok;
     calc_display_set_phone(display, false);
     input_method = NULL;
     g_object_get(editor, "im-module", &input_method, NULL);

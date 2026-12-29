@@ -312,11 +312,12 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
 .calculator.phone .key.numeric { font-size: 22px; }
 .calculator.phone .key.utility, .calculator.phone .key-menu.utility > button { font-size: 13px; }
 .calculator.phone .key.enter { font-size: 13px; }
-.calculator.phone .display { font-size: 18px; padding: 3px 4px; }
+.calculator.phone .display { font-size: 13px; padding: 3px 4px; }
+.calculator.phone .display.stack-answer { padding-top: 0; padding-bottom: 0; }
 .calculator.phone .stack-register, .calculator.phone .stack-value,
-.calculator.phone .stack-unit { padding: 2px 4px; }
+.calculator.phone .stack-unit { font-size: 13px; padding: 1px 4px; }
 .calculator.phone .stack-grid .stack-register, .calculator.phone .stack-grid .stack-value,
-.calculator.phone .stack-grid .stack-unit { font-size: 14px; }
+.calculator.phone .stack-grid .stack-unit { font-size: 12px; }
 .calculator.phone popover row { min-height: 36px; padding: 4px; font-size: 16px; }
 .calculator.phone popover entry, .calculator.phone popover button {
     min-height: 32px; padding: 4px 8px; font-size: 16px;

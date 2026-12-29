@@ -418,6 +418,9 @@ test_calculator_gui_touch: $(CALC_GUI_TOUCH_TEST)
 	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
 	    tools/mars_calc/tests/gui/calc_version_fixture.js --version; result=$$?; \
 	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
+	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
+	    tools/mars_calc/tests/gui/calc_layout_fixture.js --layout; result=$$?; \
+	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
 else
 .PHONY: test_calculator_gui_touch
 test_calculator_gui_touch:
