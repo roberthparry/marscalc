@@ -59,14 +59,6 @@ bool calc_desktop_icon_publish(const string_t *svg, const string_t *data_root, c
 string_t *calc_assets_directory(void);
 
 /**
- * @brief Select Cairo for the standalone calculator unless GSK_RENDERER explicitly selects another backend.
- * @note Call on the main thread before GTK initialisation. Cairo disables unnecessary GL/Vulkan initialisation
- * while preserving other GDK_DISABLE flags. Environment strings are copied by GLib; no ownership is transferred.
- * Allocation exhaustion follows GLib's process-fatal allocation policy. No machine-wide settings are changed.
- */
-void calc_gui_prepare_runtime(void);
-
-/**
  * @brief Close the standalone process's display connection and release its main-thread default Pango font map.
  * @note Call on the GTK main thread only after the final calculator window, worker and application are released.
  * NULL/already closed displays are accepted. No numerical values, system font configuration or machine-wide

@@ -14,6 +14,7 @@
  * keep their height fixed across entry, results and diagnostics. The stack captures vertical wheel events
  * before its nested horizontal scroller, including with the older GTK runtime supported by Ubuntu 24.04.
  */
+#include <math.h>
 #include <string.h>
 
 #include "format-t.h"
@@ -41,6 +42,8 @@ struct _calc_display_t {
     GtkWidget *root, *scroll, *view, *stack_scroll, *stack_rows, *panes, *entry_header, *horizontal;
     GtkWidget *horizontal_strip, *entry_unit, *answer_separator, *answer_overlay;
     GtkEventController *wheel, *stack_wheel;
+    GtkGesture *phone_pan;
+    double phone_pan_start;
     GtkSizeGroup *header_width, *unit_width;
     calc_display_scroll_t *scrolling;
     GtkTextTag *imaginary_tag;
@@ -66,6 +69,44 @@ enum { CALC_STACK_HEIGHT = 256, CALC_SINGLE_HEIGHT = 120, CALC_ANSWER_HEIGHT = 5
 static void calc_display_render_answer(calc_display_t *display);
 static void calc_display_queue_scroll(calc_display_t *display);
 static void calc_display_schedule_scroll(calc_display_t *display, bool bottom);
+
+static void calc_display_phone_selection(GObject *object, GParamSpec *property, gpointer data)
+{
+    (void)property;
+    calc_display_t *display = data;
+    GtkTextBuffer *buffer = GTK_TEXT_BUFFER(object);
+    if (!display->phone || !gtk_text_buffer_get_has_selection(buffer)) return;
+    GtkTextIter cursor;
+    gtk_text_buffer_get_iter_at_mark(buffer, &cursor, gtk_text_buffer_get_insert(buffer));
+    gtk_text_buffer_place_cursor(buffer, &cursor);
+}
+
+static void calc_display_stack_selection(GtkWidget *rows, bool phone)
+{
+    GtkGrid *values = calc_stack_grid_column(rows, CALC_STACK_VALUES);
+    if (!values) return;
+    /* Each rendered label must change once when the viewport mode or stack snapshot changes. */
+    for (GtkWidget *label = gtk_widget_get_first_child(GTK_WIDGET(values)); label;
+         label = gtk_widget_get_next_sibling(label)) gtk_label_set_selectable(GTK_LABEL(label), !phone);
+}
+
+static void calc_display_phone_pan_begin(GtkGestureDrag *gesture, double x, double y, gpointer data)
+{
+    (void)gesture; (void)x; (void)y;
+    calc_display_t *display = data;
+    display->phone_pan_start = gtk_adjustment_get_value(gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal)));
+}
+
+static void calc_display_phone_pan_update(GtkGestureDrag *gesture, double dx, double dy, gpointer data)
+{
+    calc_display_t *display = data;
+    if (!display->phone || (fabs(dx) <= 8 && fabs(dy) <= 8)) return;
+    gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+    GtkAdjustment *horizontal = gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal));
+    double low = gtk_adjustment_get_lower(horizontal);
+    double high = MAX(low, gtk_adjustment_get_upper(horizontal) - gtk_adjustment_get_page_size(horizontal));
+    gtk_adjustment_set_value(horizontal, CLAMP(display->phone_pan_start - dx, low, high));
+}
 
 static void calc_display_stack_range(GtkAdjustment *adjustment, gpointer data)
 {
@@ -158,11 +199,18 @@ static void calc_display_layout(calc_display_t *display)
     calc_display_queue_scroll(display);
 }
 
-/* Keep more phone space available for keys without changing the numerical or editable state. */
+/* Apply compact phone sizing and touch scrolling without changing values or entry text. */
 void calc_display_set_phone(calc_display_t *display, bool phone)
 {
     if (!display || display->phone == phone) return;
     display->phone = phone;
+    gtk_text_view_set_input_hints(GTK_TEXT_VIEW(display->view), phone ? GTK_INPUT_HINT_INHIBIT_OSK : GTK_INPUT_HINT_NONE);
+    /* The display keeps hardware-keyboard editing; only search and settings should request the phone keyboard. */
+    g_object_set(display->view, "im-module", phone ? "simple" : NULL, NULL);
+    calc_display_stack_selection(display->stack_rows, phone);
+    calc_display_phone_selection(G_OBJECT(display->buffer), NULL, display);
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(display->phone_pan),
+                                               phone ? GTK_PHASE_CAPTURE : GTK_PHASE_NONE);
     calc_display_layout(display);
 }
 
@@ -535,6 +583,7 @@ calc_display_t *calc_display_new(void)
     g_signal_connect(gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal)), "value-changed",
                      G_CALLBACK(calc_display_horizontal), display);
     g_signal_connect(display->buffer, "changed", G_CALLBACK(calc_display_changed), display);
+    g_signal_connect(display->buffer, "notify::has-selection", G_CALLBACK(calc_display_phone_selection), display);
     g_signal_connect(display->buffer, "insert-text", G_CALLBACK(calc_display_inserted), display);
     g_signal_connect(display->buffer, "delete-range", G_CALLBACK(calc_display_deleted), display);
     g_signal_connect_after(display->buffer, "insert-text", G_CALLBACK(calc_entry_inserted), display);
@@ -547,6 +596,13 @@ calc_display_t *calc_display_new(void)
     gtk_event_controller_set_propagation_phase(display->stack_wheel, GTK_PHASE_CAPTURE);
     g_signal_connect(display->stack_wheel, "scroll", G_CALLBACK(calc_display_stack_wheel), display);
     gtk_widget_add_controller(display->stack_scroll, g_object_ref(display->stack_wheel));
+    display->phone_pan = gtk_gesture_drag_new();
+    gtk_gesture_single_set_touch_only(GTK_GESTURE_SINGLE(display->phone_pan), true);
+    gtk_event_controller_set_name(GTK_EVENT_CONTROLLER(display->phone_pan), "marscalc-phone-pan");
+    gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(display->phone_pan), GTK_PHASE_NONE);
+    g_signal_connect(display->phone_pan, "drag-begin", G_CALLBACK(calc_display_phone_pan_begin), display);
+    g_signal_connect(display->phone_pan, "drag-update", G_CALLBACK(calc_display_phone_pan_update), display);
+    gtk_widget_add_controller(display->scroll, g_object_ref(GTK_EVENT_CONTROLLER(display->phone_pan)));
     calc_display_show_result(display, NULL);
     return display;
 }
@@ -571,6 +627,8 @@ void calc_display_free(calc_display_t *display)
     g_object_unref(display->wheel);
     g_signal_handlers_disconnect_by_data(display->stack_wheel, display);
     g_object_unref(display->stack_wheel);
+    g_signal_handlers_disconnect_by_data(display->phone_pan, display);
+    g_object_unref(display->phone_pan);
     g_signal_handlers_disconnect_by_data(gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(display->horizontal)), display);
     g_signal_handlers_disconnect_by_data(
         gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(display->stack_scroll)), display);
@@ -939,6 +997,7 @@ bool calc_display_show_stack(calc_display_t *display, const calc_t *calculator)
     if (!display || !calculator) return false;
     GtkWidget *rows = calc_stack_grid_new(calculator);
     if (!rows) return false;
+    calc_display_stack_selection(rows, display->phone);
     if (!display->grid_answer && display->mode == CALC_DISPLAY_RESULT &&
         !calc_display_show_value(display, calculator,
                                  display->has_answer && display->canonical ? string_c_str(display->canonical) : NULL,

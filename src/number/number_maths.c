@@ -1393,18 +1393,49 @@ static number_t root_work(const void *context, size_t precision)
 /* Root indices are exact real integers, even when carried by an ordinary finite or real-valued complex handle. */
 static bool root_order(number_t order, long *degree)
 {
-    number_t integer = num_integer_capture(order);
-    if (!num_is_valid(integer))
-        return false;
-    bool valid = num_to_long(integer, degree);
-    num_destroy(&integer);
+    bool valid = false;
+    if (num_integer_storage(order)) {
+        valid = num_to_long(order, degree);
+    } else if (num_is_integer(order)) {
+        /* Bound the magnitude before capturing an integer from a potentially enormous floating exponent. */
+        double candidate = num_to_double(order);
+        if (candidate >= 2 && candidate <= INT_MAX) {
+            number_t integer = num_integer_capture(order);
+            if (!num_is_valid(integer))
+                return false;
+            valid = num_to_long(integer, degree);
+            num_destroy(&integer);
+        } else if (isnan(candidate) && errno == ENOMEM) {
+            return false;
+        }
+    }
     valid = valid && *degree > 1 && *degree <= INT_MAX;
     if (!valid)
         errno = EDOM;
     return valid;
 }
 
-/* Integer root indices select exact real root kernels or the ordinary principal complex power. */
+static number_t general_root_work(number_t value, number_t order, size_t precision)
+{
+    number_t denominator = num_is_exact(order) ? num_clone(order) : floating_copy(order, precision);
+    number_t exponent = num_is_valid(denominator) ? num_inv(denominator) : (number_t){0};
+    number_t result = num_is_valid(exponent) ? power_work(value, exponent, precision) : (number_t){0};
+    num_destroy(&exponent);
+    num_destroy(&denominator);
+    return result;
+}
+
+static number_t zero_root_result(number_t value, size_t precision)
+{
+    number_t zero = num_float_publish(numf_small(0, precision));
+    if (num_backend_of(&value)->kind != NUMBER_COMPLEX || !num_is_valid(zero))
+        return zero;
+    number_t result = num_create_from_parts(zero, NUM_ZERO);
+    num_destroy(&zero);
+    return result;
+}
+
+/* Preserve integer-root kernels and use the principal logarithm for general non-zero orders. */
 number_t num_root(const number_t number, const number_t order)
 {
     long degree;
@@ -1412,8 +1443,31 @@ number_t num_root(const number_t number, const number_t order)
         errno = EINVAL;
         return (number_t){0};
     }
-    if (!root_order(order, &degree))
-        return (number_t){0};
+    if (!root_order(order, &degree)) {
+        if (errno == ENOMEM)
+            return (number_t){0};
+        if (!num_is_valid(order) || !num_is_finite(order) || num_is_zero(order)) {
+            errno = EDOM;
+            return (number_t){0};
+        }
+        errno = 0;
+        if (num_is_one(order))
+            return num_clone(number);
+        size_t precision = number_pair_precision(number, order);
+        if (num_is_zero(number)) {
+            number_t real = num_real_part(order);
+            if (!num_is_valid(real))
+                return (number_t){0};
+            bool positive = num_sign(real) > 0;
+            num_destroy(&real);
+            if (!positive) {
+                errno = EDOM;
+                return (number_t){0};
+            }
+            return zero_root_result(number, precision);
+        }
+        return refine_binary_result(number, order, precision, general_root_work);
+    }
     if (degree == 2)
         return num_sqrt(number);
     if (degree == 3)
@@ -1446,12 +1500,7 @@ number_t num_root(const number_t number, const number_t order)
         return num_refine_math(&request, precision, root_work);
     }
     if (num_is_zero(number)) {
-        number_t zero = num_float_publish(numf_small(0, precision));
-        if (backend->kind != NUMBER_COMPLEX || !num_is_valid(zero))
-            return zero;
-        number_t result = num_create_from_parts(zero, NUM_ZERO);
-        num_destroy(&zero);
-        return result;
+        return zero_root_result(number, precision);
     }
     number_t exponent = num_create_from_frac(1, degree);
     number_t result = num_is_valid(exponent) ?

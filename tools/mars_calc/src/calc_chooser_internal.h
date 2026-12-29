@@ -44,7 +44,7 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
  * @brief Fit function discovery to a phone viewport while retaining native list scrolling.
  * @param widget Borrowed menu button created by calc_chooser_new(); invalid widgets are ignored.
  * @param width Available window width in logical pixels; widths below 64 are ignored.
- * @param height Available window height in logical pixels.
+ * @param height Unobscured height in logical pixels; short viewports retain search, scrollable results and Apply.
  * @return Nothing. Selection, callbacks and ownership are unchanged. Call on the GTK main thread.
  */
 void calc_chooser_set_phone_size(GtkWidget *widget, unsigned width, unsigned height);

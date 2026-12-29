@@ -5,8 +5,12 @@
  * Uses an independent application on the Make target's virtual display. Ordinary window actions and GTK
  * inspection verify the same help controller as the desktop. No preferences, session or test database is touched.
  * Auxiliary windows must be reusable and release their owned widgets after their parent is destroyed.
+ * Mobile navigation uses real pointer events through the optional XTEST runtime on Xvfb; every topic must
+ * remain reachable inside the same native window, without a separately fitted popup surface.
  */
 #include <gtk/gtk.h>
+#include <gdk/x11/gdkx.h>
+#include <dlfcn.h>
 #include <math.h>
 #include <string.h>
 
@@ -713,18 +717,156 @@ static bool tooltip_policy(void)
     return ok;
 }
 
-static bool phone_windows(calc_help_t *help, GtkWindow *guide, GtkWindow *about)
+static bool pointer_button(GtkWindow *window, GtkWidget *widget, unsigned int number)
+{
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+    if (!surface || !widget || !GDK_IS_X11_DISPLAY(gdk_surface_get_display(surface)) ||
+        !gtk_widget_get_mapped(widget)) return false;
+    void *x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);
+    void *xtest = dlopen("libXtst.so.6", RTLD_NOW | RTLD_LOCAL);
+    Window (*root)(Display *) = x11 ? dlsym(x11, "XDefaultRootWindow") : NULL;
+    Bool (*translate)(Display *, Window, Window, int, int, int *, int *, Window *) =
+        x11 ? dlsym(x11, "XTranslateCoordinates") : NULL;
+    int (*flush)(Display *) = x11 ? dlsym(x11, "XFlush") : NULL;
+    Bool (*motion)(Display *, int, int, int, unsigned long) = xtest ? dlsym(xtest, "XTestFakeMotionEvent") : NULL;
+    Bool (*button)(Display *, unsigned int, Bool, unsigned long) = xtest ? dlsym(xtest, "XTestFakeButtonEvent") : NULL;
+    /* This optional real-input fixture deliberately targets Xvfb, including newer GTK's deprecated X11 backend. */
+    G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+    Display *display = gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface));
+    Window xid = gdk_x11_surface_get_xid(surface);
+    G_GNUC_END_IGNORE_DEPRECATIONS
+    graphene_rect_t bounds;
+    int x, y;
+    Window child;
+    bool ok = root && translate && flush && motion && button &&
+        gtk_widget_compute_bounds(widget, GTK_WIDGET(window), &bounds) &&
+        bounds.origin.x >= 0 && bounds.origin.y >= 0 &&
+        bounds.origin.x + bounds.size.width <= gtk_widget_get_width(GTK_WIDGET(window)) &&
+        bounds.origin.y + bounds.size.height <= gtk_widget_get_height(GTK_WIDGET(window)) &&
+        translate(display, xid, root(display),
+            (int)(bounds.origin.x + bounds.size.width / 2), (int)(bounds.origin.y + bounds.size.height / 2), &x, &y, &child);
+    if (ok) {
+        Bool moved = motion(display, 0, x, y, 0);
+        Bool pressed = button(display, number, true, 0);
+        Bool released = button(display, number, false, 0);
+        flush(display);
+        settle();
+        ok = moved && pressed && released;
+    }
+    if (xtest) dlclose(xtest);
+    if (x11) dlclose(x11);
+    return ok;
+}
+
+static bool click_widget(GtkWindow *window, GtkWidget *widget)
+{
+    return pointer_button(window, widget, 1);
+}
+
+static bool click_topic(GtkWindow *window, GtkWidget *picker, GtkWidget *choice)
+{
+    /* The ten-topic list can exceed a compact viewport; scroll with real wheel input before clicking. */
+    for (unsigned attempt = 0; choice && attempt < 16; ++attempt) {
+        graphene_rect_t item, viewport;
+        if (!gtk_widget_compute_bounds(choice, GTK_WIDGET(window), &item) ||
+            !gtk_widget_compute_bounds(picker, GTK_WIDGET(window), &viewport)) return false;
+        if (item.origin.y >= viewport.origin.y &&
+            item.origin.y + item.size.height <= viewport.origin.y + viewport.size.height)
+            return click_widget(window, choice);
+        if (!pointer_button(window, picker, item.origin.y < viewport.origin.y ? 4 : 5)) return false;
+    }
+    return false;
+}
+
+static bool phone_guide(GtkWindow *guide, unsigned width, unsigned height)
+{
+    int requested_width, requested_height;
+    gtk_window_get_default_size(guide, &requested_width, &requested_height);
+    GtkWidget *pages = find_name(GTK_WIDGET(guide), "marscalc-help-pages");
+    GtkWidget *navigation = find_name(GTK_WIDGET(guide), "marscalc-help-navigation");
+    GtkWidget *topics = find_name(GTK_WIDGET(guide), "marscalc-help-topics");
+    GtkWidget *page = pages ? gtk_stack_get_visible_child(GTK_STACK(pages)) : NULL;
+    return requested_width == (int)width && requested_height == (int)height &&
+           gtk_widget_get_width(GTK_WIDGET(guide)) <= (int)width &&
+           gtk_widget_get_height(GTK_WIDGET(guide)) <= (int)height &&
+           GTK_IS_BOX(gtk_window_get_child(guide)) && page && navigation && topics &&
+           !gtk_window_get_transient_for(guide) && gtk_widget_get_mapped(topics) &&
+           gtk_widget_get_height(topics) >= 40 && !gtk_widget_get_mapped(navigation) &&
+           gtk_widget_get_height(page) >= (int)height / 2 &&
+           gtk_widget_get_width(page) >= (int)width - 40;
+}
+
+static bool phone_reading_text(GtkWidget *widget)
+{
+    if (GTK_IS_LABEL(widget) && gtk_widget_get_mapped(widget) && gtk_label_get_selectable(GTK_LABEL(widget))) return false;
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        if (!phone_reading_text(child)) return false;
+    return true;
+}
+
+static bool phone_windows(calc_help_t *help, GtkWindow *guide, GtkWindow *about, const char *capture)
 {
     if (!guide || !about) return check(false, "Phone Help and About fixtures exist");
     calc_help_set_phone_size(help, 369, 722);
+    GtkWidget *pages = find_name(GTK_WIDGET(guide), "marscalc-help-pages");
+    gtk_stack_set_visible_child_name(GTK_STACK(pages), "usage");
+    gtk_window_present(guide);
+    settle();
+    bool ok = check(phone_guide(guide, 369, 722),
+                    "Phone Help replaces the calculator with full-width content and a large Topics control");
+    GtkWindow *parent = NULL;
+    for (GList *item = gtk_application_get_windows(gtk_window_get_application(guide)); item; item = item->next)
+        if (!g_strcmp0(gtk_window_get_title(item->data), "Help verification parent")) parent = item->data;
+    ok = check(parent && !gtk_widget_get_visible(GTK_WIDGET(parent)),
+               "Mobile Help hides the calculator and is presented as the primary browser surface") && ok;
+    if (capture) ok = check(image(GTK_WIDGET(guide), capture, "phone-help-portrait"), "Capture portrait Help") && ok;
+    GtkWidget *topics = find_name(GTK_WIDGET(guide), "marscalc-help-topics");
+    GtkWidget *picker = find_name(GTK_WIDGET(guide), "marscalc-help-topic-picker");
+    GtkWidget *start = find_name(GTK_WIDGET(guide), "marscalc-help-topic-start");
+    ok = check(click_widget(guide, topics) && gtk_widget_get_mapped(picker) && !gtk_widget_get_mapped(pages) &&
+                gtk_widget_get_height(picker) >= 722 / 2 && gtk_widget_get_height(start) >= 44 &&
+                gtk_widget_get_native(picker) == GTK_NATIVE(guide),
+                "Pointer click opens a full-height topic picker inside the same mobile surface") && ok;
+    if (capture) ok = check(image(GTK_WIDGET(guide), capture, "phone-help-topics"), "Capture full-screen topic picker") && ok;
+    ok = click_widget(guide, start) && ok;
+    ok = check(!g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(pages)), "start") &&
+                !gtk_widget_get_visible(picker) && gtk_widget_get_mapped(pages),
+                "Pointer selection returns from the topic picker to the chosen article") && ok;
+    const char *const choices[] = {"usage", "start", "entry", "functions", "representations", "precision", "memory",
+                                   "shortcuts", "sessions", "reference", "start"};
+    bool navigated = true;
+    for (unsigned i = 0; navigated && i < G_N_ELEMENTS(choices); ++i) {
+        char *name = g_strdup_printf("marscalc-help-topic-%s", choices[i]);
+        GtkWidget *choice = find_name(GTK_WIDGET(guide), name);
+        g_free(name);
+        navigated = click_widget(guide, topics) && click_topic(guide, picker, choice) &&
+                    !g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(pages)), choices[i]) &&
+                    !gtk_widget_get_mapped(picker) && phone_guide(guide, 369, 722) && phone_reading_text(GTK_WIDGET(guide));
+        if (!navigated) fprintf(stderr, "Could not navigate to mobile topic %s; selected %s\n", choices[i],
+                               gtk_stack_get_visible_child_name(GTK_STACK(pages)));
+    }
+    ok = check(navigated, "Every mobile topic fits the viewport and leaves reading text unselectable for scrolling") && ok;
+    GtkEditable *search = GTK_EDITABLE(find_name(GTK_WIDGET(guide), "marscalc-help-search"));
+    gtk_editable_set_text(search, "precision");
+    gtk_editable_select_region(search, 0, -1);
+    int selection_start, selection_end;
+    ok = check(!gtk_editable_get_selection_bounds(search, &selection_start, &selection_end) &&
+                !strcmp(gtk_editable_get_text(search), "precision"),
+                "Mobile search accepts text without highlighting a selected range") && ok;
+    gtk_editable_set_text(search, "");
+    settle();
+    gtk_stack_set_visible_child_name(GTK_STACK(pages), "start");
+    ok = check(click_widget(guide, topics) && click_widget(guide, topics) &&
+                gtk_widget_get_mapped(pages) && !gtk_widget_get_mapped(picker),
+                "Back to article returns without changing the selected topic") && ok;
     gtk_window_present(about);
     settle();
-    bool ok = check(gtk_widget_has_css_class(GTK_WIDGET(guide), "phone") &&
+    ok = check(gtk_widget_has_css_class(GTK_WIDGET(guide), "phone") &&
                     gtk_widget_has_css_class(GTK_WIDGET(about), "phone") &&
                     gtk_widget_get_width(GTK_WIDGET(about)) <= 369 &&
                     gtk_widget_get_height(GTK_WIDGET(about)) <= 722 &&
                     GTK_IS_SCROLLED_WINDOW(gtk_window_get_child(about)),
-                    "Phone About fits portrait with independently scrollable content");
+                    "Phone About fits portrait with independently scrollable content") && ok;
     GtkWidget *tabs = find_name(GTK_WIDGET(about), "marscalc-about-tabs");
     bool captions = tabs != NULL;
     for (GtkWidget *button = tabs ? gtk_widget_get_first_child(tabs) : NULL; button;
@@ -747,16 +889,24 @@ static bool phone_windows(calc_help_t *help, GtkWindow *guide, GtkWindow *about)
     gtk_window_close(about);
     gtk_window_present(guide);
     settle();
-    ok = check(gtk_widget_get_width(GTK_WIDGET(guide)) <= 712 &&
-                gtk_widget_get_height(GTK_WIDGET(guide)) <= 348 &&
-                GTK_IS_SCROLLED_WINDOW(gtk_window_get_child(guide)),
-                "Phone Help remains scrollable within landscape bounds") && ok;
+    ok = check(phone_guide(guide, 712, 348), "Phone Help fills landscape with independently scrolling topic content") && ok;
+    if (capture) ok = check(image(GTK_WIDGET(guide), capture, "phone-help-landscape"), "Capture landscape Help") && ok;
+    gtk_window_close(guide);
+    ok = check(parent && gtk_widget_get_visible(GTK_WIDGET(parent)),
+                "Closing mobile Help restores the calculator view") && ok;
+    calc_help_set_phone_size(help, 369, 722);
+    gtk_window_present(guide);
+    settle();
+    ok = check(phone_guide(guide, 369, 722) &&
+                !g_strcmp0(gtk_stack_get_visible_child_name(GTK_STACK(pages)), "start"),
+                "Reopening portrait Help preserves the selected topic and full-screen layout") && ok;
     return ok;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc != 2 && argc != 3) return 2;
+    if (argc != 2 && argc != 3 && argc != 4) return 2;
+    if (argc == 4 && strcmp(argv[2], "--phone")) return 2;
     gtk_init();
     GtkApplication *application = gtk_application_new("org.mars.help-verification", G_APPLICATION_NON_UNIQUE);
     GError *error = NULL;
@@ -1274,7 +1424,7 @@ int main(int argc, char **argv)
         }
     }
     ok = tooltip_policy() && ok;
-    ok = phone_windows(help, guide, about) && ok;
+    ok = phone_windows(help, guide, about, argc == 4 ? argv[3] : NULL) && ok;
     g_object_unref(picture);
     calc_skins_free(skins);
     string_free(css); file_free(css_file); string_free(css_path);

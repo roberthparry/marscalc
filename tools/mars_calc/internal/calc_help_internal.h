@@ -50,7 +50,8 @@ GtkWidget *calc_help_button(calc_help_t *help);
  * @param width Available width in logical pixels, at least 320; smaller widths are ignored.
  * @param height Available height in logical pixels, at least 240; smaller heights are ignored.
  * @return Nothing. Remembers the size for unopened windows and resizes existing ones without changing their topic.
- * Content remains scrollable; calculator values and settings are unchanged. Call on the GTK main thread.
+ * Help fills the viewport with independently scrollable topics; About remains a compact scrollable window.
+ * Calculator values and settings are unchanged. Call on the GTK main thread.
  */
 void calc_help_set_phone_size(calc_help_t *help, unsigned width, unsigned height);
 

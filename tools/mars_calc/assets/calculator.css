@@ -322,6 +322,10 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
     min-height: 32px; padding: 4px 8px; font-size: 16px;
 }
 .calculator.phone popover button.settings-close { min-height: 24px; padding: 2px; }
+.calculator.phone popover.phone-keyboard entry,
+.calculator.phone popover.phone-keyboard button { min-height: 24px; padding: 2px 4px; }
+.calculator.phone popover.phone-keyboard > contents { padding: 2px; }
+.calculator.phone popover.phone-keyboard row { min-height: 28px; padding: 2px 4px; }
 .calculator.phone popover spinbutton.precision-input { min-height: 32px; padding: 2px; }
 .calculator.phone popover.phone-settings { font-size: 13px; }
 .calculator.phone popover.phone-settings button {
@@ -334,5 +338,13 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
 .calculator.phone.about-window .about-tabs button {
     min-width: 42px; min-height: 28px; padding: 3px 5px; font-size: 12px;
 }
+.calculator.phone.help-window { border-radius: 0; font-size: 16px; }
+.calculator.phone.help-window headerbar .title { font-size: 16px; }
+.calculator.phone.help-window headerbar button { min-width: 40px; min-height: 40px; }
+.calculator.phone.help-window button.help-topics { min-height: 40px; padding: 2px 8px; }
+.calculator.phone.help-window button.help-topic-choice { min-height: 44px; padding: 4px 8px; }
+.calculator.phone.help-window .sidebar row { min-height: 40px; padding: 4px 8px; }
+.calculator.phone.help-window .help-body { padding: 8px; }
+.calculator.phone.help-window .help-title { font-size: 20px; }
 .calculator.about-window .view, .calculator.about-window textview,
 .calculator.about-window textview text { background: @calc_panel; color: @calc_ink; }

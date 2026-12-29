@@ -121,7 +121,7 @@ static string_t *calc_copy_text(calc_window_t *window);
 static gboolean calc_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode,
                                   GdkModifierType modifiers, gpointer data);
 
-enum { CALC_SMOKE_LIFETIMES = 8 };
+enum { CALC_SMOKE_FONT_MAP = 6, CALC_SMOKE_LIFETIMES = 8 };
 enum { CALC_CANCEL_DELAY_MS = 500 };
 
 static void calc_cancel_delay_clear(calc_window_t *window)
@@ -3464,9 +3464,37 @@ static void calc_phone_menu_size(GtkWidget *button, unsigned width, unsigned hei
         g_object_set_data(G_OBJECT(popover), "calc-phone-scroll", scroll);
         gtk_popover_set_has_arrow(popover, false);
     }
-    gtk_widget_set_size_request(gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(scroll)),
-                                (int)MIN(320u, width - 48), -1);
-    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), (int)height - 32);
+    GtkWidget *child = gtk_scrolled_window_get_child(GTK_SCROLLED_WINDOW(scroll));
+    bool compact = height < 240;
+    if (compact) gtk_widget_add_css_class(GTK_WIDGET(popover), "phone-keyboard");
+    else gtk_widget_remove_css_class(GTK_WIDGET(popover), "phone-keyboard");
+    if (GTK_IS_BOX(child)) gtk_box_set_spacing(GTK_BOX(child), compact ? 2 : 6);
+    gtk_widget_set_margin_top(child, compact ? 2 : 8);
+    gtk_widget_set_margin_bottom(child, compact ? 2 : 8);
+    gtk_widget_set_size_request(child, (int)MIN(320u, width - 48), -1);
+    gtk_scrolled_window_set_max_content_height(GTK_SCROLLED_WINDOW(scroll), (int)height - (compact ? 16 : 32));
+}
+
+static calc_window_t *calc_phone_window(GtkApplication *application)
+{
+    calc_window_t *window = NULL;
+    /* Only the calculator and its optional Help windows are registered in this application. */
+    for (GList *item = gtk_application_get_windows(application); item && !window; item = item->next)
+        window = g_object_get_data(G_OBJECT(item->data), "calc-window");
+    return window;
+}
+
+static void calc_phone_panels_size(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    calc_window_t *window = calc_phone_window(GTK_APPLICATION(data));
+    unsigned width, height;
+    g_variant_get(parameter, "(uu)", &width, &height);
+    if (!window || !window->phone || width < 320 || width > 4096 || height < 96 || height > 4096) return;
+    calc_chooser_set_phone_size(window->functions, width, height);
+    calc_phone_menu_size(window->functions, width, height);
+    calc_phone_menu_size(window->settings, width, height);
+    g_simple_action_set_state(action, g_variant_new("(uuu)", width, height,
+        calc_shortcuts_phone_columns(GTK_GRID(window->keypad))));
 }
 
 /* Move the original widgets so their callbacks, current settings and accessibility descriptions stay intact. */
@@ -3505,10 +3533,7 @@ static void calc_phone_orientation(calc_window_t *window, bool landscape)
 
 static void calc_phone_size(GSimpleAction *action, GVariant *parameter, gpointer data)
 {
-    calc_window_t *window = NULL;
-    /* Only the calculator and its two optional Help windows exist; rotation may occur while Help has focus. */
-    for (GList *item = gtk_application_get_windows(GTK_APPLICATION(data)); item && !window; item = item->next)
-        window = g_object_get_data(G_OBJECT(item->data), "calc-window");
+    calc_window_t *window = calc_phone_window(GTK_APPLICATION(data));
     unsigned width, height;
     g_variant_get(parameter, "(uu)", &width, &height);
     if (!window || !window->phone || width < 320 || width > 4096 || height < 240 || height > 4096) return;
@@ -3545,6 +3570,11 @@ int calc_gui_run(int argc, char **argv, const char *smoke_path)
         g_signal_connect(size, "activate", G_CALLBACK(calc_phone_size), application);
         g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(size));
         g_object_unref(size);
+        size = g_simple_action_new_stateful("phone-panels-size", G_VARIANT_TYPE("(uu)"),
+                                           g_variant_new("(uuu)", 0u, 0u, 6u));
+        g_signal_connect(size, "activate", G_CALLBACK(calc_phone_panels_size), application);
+        g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(size));
+        g_object_unref(size);
     }
     if (smoke_path)
         g_object_set_data(G_OBJECT(application), "calc-smoke-lifetimes", lifetimes);
@@ -3553,11 +3583,21 @@ int calc_gui_run(int argc, char **argv, const char *smoke_path)
     if (g_object_get_data(G_OBJECT(application), "calc-smoke-failed"))
         status = 1;
     g_object_unref(application);
+    if (smoke_path) {
+        /* Finish font and tooltip callbacks while their display is still available, then verify actual release. */
+        pango_cairo_font_map_set_default(NULL);
+        gint64 deadline = g_get_monotonic_time() + 2 * G_TIME_SPAN_SECOND;
+        while (g_get_monotonic_time() < deadline) {
+            GObject *font_map = g_weak_ref_get(&lifetimes[CALC_SMOKE_FONT_MAP]);
+            if (!font_map) break;
+            g_object_unref(font_map);
+            for (unsigned i = 0; i < 64 && g_main_context_pending(NULL); ++i)
+                g_main_context_iteration(NULL, false);
+            g_usleep(1000);
+        }
+    }
     calc_gui_release_runtime();
     if (smoke_path) {
-        /* Finish already queued destruction work; never wait for arbitrary future sources or worker threads. */
-        for (unsigned i = 0; i < 64 && g_main_context_pending(NULL); ++i)
-            g_main_context_iteration(NULL, false);
         bool released = true;
         for (unsigned i = 0; i < CALC_SMOKE_LIFETIMES; ++i) {
             GObject *object = g_weak_ref_get(&lifetimes[i]);

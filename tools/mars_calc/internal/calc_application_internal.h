@@ -2,8 +2,9 @@
  * @file calc_application_internal.h
  * @brief Controlled application entry point shared by the desktop launcher and native GUI fixtures.
  *
- * Exposes only the blocking GUI entry operation. Controller storage, window representations and callback
- * state remain private to the GUI implementation. Headless numeric clients use calc_engine.h instead.
+ * Exposes process-local GTK preparation and the blocking GUI entry operation. Controller storage, window
+ * representations and callback state remain private to the GUI implementation. Headless numeric clients
+ * use calc_engine.h instead.
  */
 #if !defined(MARS_SHARED_CALC_INTERNAL_ACCESS) && \
     (!defined(__INTELLISENSE__) || !defined(__INCLUDE_LEVEL__) || __INCLUDE_LEVEL__ > 0)
@@ -11,6 +12,16 @@
 #endif
 #ifndef MARS_CALC_APPLICATION_INTERNAL_H
 #define MARS_CALC_APPLICATION_INTERNAL_H
+
+/**
+ * @brief Prepare process-local GTK rendering and browser text input before initialising GTK.
+ * @note Call on the main thread before creating the application or other threads. An explicitly selected
+ * Broadway backend uses the Broadway input method, allowing remote text fields to request the browser keyboard.
+ * Other backends retain their input method. Cairo is selected unless GSK_RENDERER specifies another renderer;
+ * Cairo adds GL/Vulkan to GDK_DISABLE while preserving other flags. Environment strings are copied by GLib.
+ * No ownership is transferred and no machine-wide settings change. Allocation exhaustion follows GLib's fatal policy.
+ */
+void calc_gui_prepare_runtime(void);
 
 /**
  * @brief Run the native calculator application until its windows close or an optional smoke test finishes.

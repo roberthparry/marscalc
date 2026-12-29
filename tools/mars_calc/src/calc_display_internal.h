@@ -59,9 +59,9 @@ bool calc_display_restore_session(calc_display_t *display, const calc_t *calcula
 calc_display_t *calc_display_new(void);
 
 /**
- * @brief Use the shorter display allocation intended for an automatically reflowing phone keypad.
+ * @brief Use a compact phone display with touch scrolling instead of text selection.
  * @param display Borrowed live display; NULL is ignored.
- * @param phone True for compact phone display heights, false for the desktop heights.
+ * @param phone True for compact heights and touch panning without selection, false for desktop behaviour.
  * @return Nothing. Values, entry text, presentation and the saved Stack choice are unchanged.
  * Call only on the GTK main thread; no ownership transfers.
  */

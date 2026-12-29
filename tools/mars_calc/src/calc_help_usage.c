@@ -22,8 +22,9 @@ typedef struct {
 } calc_help_usage_section_t;
 
 static const char introduction[] =
-    "Choose a topic on the left, or search above. Help stays open while you use the calculator: "
-    "place the windows side by side and click the calculator before typing.";
+    "Choose a topic from the list or Topics screen, or search above. On a phone, close Help to return to the "
+    "calculator; reopening Help keeps your place. On a desktop, place the windows side by side and click "
+    "the calculator before typing.";
 
 static const calc_help_usage_section_t sections[] = {
     {

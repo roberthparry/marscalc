@@ -141,13 +141,15 @@ static const calc_help_topic_t topics[CALC_HELP_TOPIC_COUNT] = {
 struct _calc_help_t {
     GtkApplicationWindow *parent;
     GtkWidget *button, *guide, *about, *stack, *search, *empty, *reference, *reference_intro, *image;
-    GtkWidget *navigation_body, *navigation;
+    GtkWidget *navigation_body, *navigation, *toolbar, *topic_button, *topic_caption, *phone_navigation;
+    GtkWidget *phone_topics[G_N_ELEMENTS(topics)];
     GtkWidget *pages[G_N_ELEMENTS(topics)];
+    GtkWidget *page_scrolls[G_N_ELEMENTS(topics)];
     GtkWidget *topic_bodies[G_N_ELEMENTS(topics)];
     GSimpleAction *actions[3];
     GdkTexture *logo;
     GWeakRef search_ref, reference_ref, keypad_ref;
-    bool rpn, degrees;
+    bool rpn, degrees, closing, choosing_topic;
     unsigned extra;
     unsigned phone_width, phone_height;
     char *query;
@@ -155,6 +157,112 @@ struct _calc_help_t {
 };
 
 static void calc_help_phone_contents(GtkWidget *widget, calc_help_t *help);
+
+static unsigned phone_help_users;
+static gulong phone_help_map_hook;
+
+static void calc_help_phone_editable_selection(GObject *object, GParamSpec *property, gpointer data)
+{
+    (void)property; (void)data;
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(object));
+    int start, end;
+    if (root && gtk_widget_has_css_class(GTK_WIDGET(root), "phone") &&
+        gtk_editable_get_selection_bounds(GTK_EDITABLE(object), &start, &end)) {
+        int cursor = gtk_editable_get_position(GTK_EDITABLE(object));
+        gtk_editable_select_region(GTK_EDITABLE(object), cursor, cursor);
+    }
+}
+
+static void calc_help_phone_reading_widget(GtkWidget *widget)
+{
+    if (GTK_IS_LABEL(widget)) gtk_label_set_selectable(GTK_LABEL(widget), false);
+    if (GTK_IS_EDITABLE(widget)) {
+        if (!g_object_get_data(G_OBJECT(widget), "calc-phone-entry-selection")) {
+            g_signal_connect(widget, "notify::selection-bound", G_CALLBACK(calc_help_phone_editable_selection), NULL);
+            g_signal_connect(widget, "notify::cursor-position", G_CALLBACK(calc_help_phone_editable_selection), NULL);
+            g_object_set_data(G_OBJECT(widget), "calc-phone-entry-selection", GINT_TO_POINTER(1));
+        }
+        calc_help_phone_editable_selection(G_OBJECT(widget), NULL, NULL);
+    }
+    if (GTK_IS_TEXT_VIEW(widget) && !gtk_text_view_get_editable(GTK_TEXT_VIEW(widget))) {
+        GtkRoot *root = gtk_widget_get_root(widget);
+        if (root && gtk_widget_has_css_class(GTK_WIDGET(root), "help-window")) gtk_widget_set_can_target(widget, false);
+    }
+}
+
+static gboolean calc_help_phone_reading_map(GSignalInvocationHint *hint, guint count,
+                                            const GValue *values, gpointer data)
+{
+    (void)hint; (void)data;
+    if (count) {
+        GtkWidget *widget = g_value_get_object(values);
+        GtkRoot *root = gtk_widget_get_root(widget);
+        if (root && gtk_widget_has_css_class(GTK_WIDGET(root), "phone")) calc_help_phone_reading_widget(widget);
+    }
+    return true;
+}
+
+static void calc_help_phone_reading_tree(GtkWidget *widget)
+{
+    /* Adapt existing widgets once on a viewport change; the map hook also covers subsequently rebuilt examples. */
+    calc_help_phone_reading_widget(widget);
+    for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+        calc_help_phone_reading_tree(child);
+}
+
+static void calc_help_guide_visibility(GObject *object, GParamSpec *property, gpointer data)
+{
+    (void)object; (void)property;
+    calc_help_t *help = data;
+    if (!help->phone_width || help->closing) return;
+    if (gtk_widget_get_visible(help->guide)) gtk_widget_set_visible(GTK_WIDGET(help->parent), false);
+    else gtk_window_present(GTK_WINDOW(help->parent));
+}
+
+static void calc_help_topic_changed(GObject *object, GParamSpec *property, gpointer data)
+{
+    (void)object; (void)property;
+    calc_help_t *help = data;
+    if (help->closing) return;
+    if (help->choosing_topic) {
+        gtk_label_set_text(GTK_LABEL(help->topic_caption), "Back to article");
+        return;
+    }
+    GtkWidget *child = gtk_stack_get_visible_child(GTK_STACK(help->stack));
+    GtkStackPage *page = child ? gtk_stack_get_page(GTK_STACK(help->stack), child) : NULL;
+    if (page) {
+        char *caption = g_strdup_printf("Topics: %s", gtk_stack_page_get_title(page));
+        gtk_label_set_text(GTK_LABEL(help->topic_caption), caption);
+        g_free(caption);
+    }
+}
+
+static void calc_help_phone_topic_view(calc_help_t *help, bool choosing)
+{
+    help->choosing_topic = choosing;
+    GtkWidget *child = gtk_stack_get_visible_child(GTK_STACK(help->stack));
+    bool any = child && gtk_stack_page_get_visible(gtk_stack_get_page(GTK_STACK(help->stack), child));
+    gtk_widget_set_visible(help->phone_navigation, choosing && any);
+    gtk_widget_set_visible(help->stack, !choosing && any);
+    gtk_widget_set_visible(help->empty, !any);
+    calc_help_topic_changed(NULL, NULL, help);
+}
+
+static void calc_help_phone_topics_clicked(GtkButton *button, gpointer data)
+{
+    (void)button;
+    calc_help_t *help = data;
+    calc_help_phone_topic_view(help, !help->choosing_topic);
+}
+
+static void calc_help_phone_topic_clicked(GtkButton *button, gpointer data)
+{
+    calc_help_t *help = data;
+    unsigned index = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "calc-help-topic"));
+    if (index >= G_N_ELEMENTS(topics)) return;
+    gtk_stack_set_visible_child(GTK_STACK(help->stack), help->pages[index]);
+    calc_help_phone_topic_view(help, false);
+}
 
 static void calc_help_phone_tab_changed(GObject *object, GParamSpec *property, gpointer data)
 {
@@ -192,6 +300,15 @@ static void calc_help_phone_window(calc_help_t *help, GtkWidget *window)
 {
     if (!window || !help->phone_width) return;
     gtk_widget_add_css_class(window, "phone");
+    calc_help_phone_reading_tree(window);
+    if (window == help->guide) {
+        /* Present one mobile view, rather than a transient surface that the browser fits over the keypad. */
+        gtk_window_set_transient_for(GTK_WINDOW(window), NULL);
+        gtk_header_bar_set_decoration_layout(GTK_HEADER_BAR(gtk_window_get_titlebar(GTK_WINDOW(window))), ":close");
+        gtk_window_set_default_size(GTK_WINDOW(window), (int)help->phone_width, (int)help->phone_height);
+        calc_help_guide_visibility(NULL, NULL, help);
+        return;
+    }
     if (window == help->about) calc_help_phone_contents(gtk_window_get_child(GTK_WINDOW(window)), help);
     if (!g_object_get_data(G_OBJECT(window), "calc-phone-scroll")) {
         GtkWidget *child = gtk_window_get_child(GTK_WINDOW(window));
@@ -215,13 +332,22 @@ static void calc_help_phone_window(calc_help_t *help, GtkWidget *window)
 void calc_help_set_phone_size(calc_help_t *help, unsigned width, unsigned height)
 {
     if (!help || width < 320 || height < 240) return;
+    if (!help->phone_width && !phone_help_users++)
+        phone_help_map_hook = g_signal_add_emission_hook(g_signal_lookup("map", GTK_TYPE_WIDGET), 0,
+                                                       calc_help_phone_reading_map, NULL, NULL);
     help->phone_width = width;
     help->phone_height = height;
+    calc_help_phone_reading_tree(GTK_WIDGET(help->parent));
     if (help->navigation) {
-        bool portrait = width < height;
-        gtk_orientable_set_orientation(GTK_ORIENTABLE(help->navigation_body),
-                                       portrait ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
-        gtk_widget_set_size_request(help->navigation, portrait ? -1 : 150, portrait ? 96 : -1);
+        bool landscape = width > height;
+        gtk_orientable_set_orientation(GTK_ORIENTABLE(help->toolbar),
+                                       landscape ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+        gtk_box_set_homogeneous(GTK_BOX(help->toolbar), landscape);
+        gtk_widget_set_visible(help->navigation, false);
+        gtk_widget_set_visible(help->topic_button, true);
+        for (unsigned i = 0; i < G_N_ELEMENTS(topics); ++i)
+            gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(help->page_scrolls[i]),
+                                           GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
     }
     calc_help_phone_window(help, help->guide);
     calc_help_phone_window(help, help->about);
@@ -281,12 +407,14 @@ static void calc_help_search(GtkSearchEntry *entry, gpointer data)
         const char *text = g_object_get_data(G_OBJECT(help->pages[i]), "help-search-text");
         bool visible = !*help->query || (topics[i].reference ? reference : strstr(text, help->query) != NULL);
         gtk_stack_page_set_visible(gtk_stack_get_page(GTK_STACK(help->stack), help->pages[i]), visible);
+        gtk_widget_set_visible(help->phone_topics[i], visible);
         if (visible && !first) first = help->pages[i];
         if (help->pages[i] == current) current_matches = visible;
         any = visible || any;
     }
     if (any) gtk_stack_set_visible_child(GTK_STACK(help->stack), current_matches ? current : first);
-    gtk_widget_set_visible(help->stack, any);
+    gtk_widget_set_visible(help->stack, any && !help->choosing_topic);
+    gtk_widget_set_visible(help->phone_navigation, any && help->choosing_topic);
     gtk_widget_set_visible(help->empty, !any);
 }
 
@@ -427,6 +555,7 @@ static void calc_help_guide(calc_help_t *help)
 {
     if (help->guide) return;
     help->guide = calc_help_window(help, "Marscalc Help", 900, 600);
+    g_signal_connect(help->guide, "notify::visible", G_CALLBACK(calc_help_guide_visibility), help);
     GtkWidget *header = gtk_header_bar_new();
     help->image = gtk_image_new_from_icon_name("org.mars.marscalc");
     if (help->logo) gtk_image_set_from_paintable(GTK_IMAGE(help->image), GDK_PAINTABLE(help->logo));
@@ -436,11 +565,29 @@ static void calc_help_guide(calc_help_t *help)
     GtkWidget *outer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
     gtk_widget_add_css_class(outer, "help-body");
     gtk_window_set_child(GTK_WINDOW(help->guide), outer);
+    help->toolbar = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_append(GTK_BOX(outer), help->toolbar);
     help->search = gtk_search_entry_new();
+    gtk_widget_set_hexpand(help->search, true);
     g_weak_ref_set(&help->search_ref, help->search);
     gtk_widget_set_name(help->search, "marscalc-help-search");
     g_object_set(help->search, "placeholder-text", "Search help and function names", NULL);
-    gtk_box_append(GTK_BOX(outer), help->search);
+    gtk_box_append(GTK_BOX(help->toolbar), help->search);
+    help->topic_button = gtk_button_new();
+    gtk_widget_set_name(help->topic_button, "marscalc-help-topics");
+    gtk_widget_set_hexpand(help->topic_button, true);
+    gtk_widget_add_css_class(help->topic_button, "help-topics");
+    GtkWidget *topic_caption = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    help->topic_caption = gtk_label_new("Topics");
+    gtk_label_set_xalign(GTK_LABEL(help->topic_caption), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(help->topic_caption), PANGO_ELLIPSIZE_END);
+    gtk_widget_set_hexpand(help->topic_caption, true);
+    gtk_box_append(GTK_BOX(topic_caption), help->topic_caption);
+    gtk_box_append(GTK_BOX(topic_caption), gtk_image_new_from_icon_name("pan-down-symbolic"));
+    gtk_button_set_child(GTK_BUTTON(help->topic_button), topic_caption);
+    g_signal_connect(help->topic_button, "clicked", G_CALLBACK(calc_help_phone_topics_clicked), help);
+    gtk_widget_set_visible(help->topic_button, false);
+    gtk_box_append(GTK_BOX(help->toolbar), help->topic_button);
     GtkWidget *body = help->navigation_body = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
     gtk_widget_set_vexpand(body, true);
     gtk_box_append(GTK_BOX(outer), body);
@@ -449,21 +596,33 @@ static void calc_help_guide(calc_help_t *help)
     gtk_stack_set_hhomogeneous(GTK_STACK(help->stack), false);
     gtk_stack_set_vhomogeneous(GTK_STACK(help->stack), false);
     gtk_widget_set_hexpand(help->stack, true);
+    gtk_widget_set_vexpand(help->stack, true);
     GtkWidget *sidebar = gtk_stack_sidebar_new();
     gtk_stack_sidebar_set_stack(GTK_STACK_SIDEBAR(sidebar), GTK_STACK(help->stack));
     GtkWidget *navigation = help->navigation = gtk_scrolled_window_new();
+    gtk_widget_set_name(navigation, "marscalc-help-navigation");
+    gtk_widget_set_vexpand(navigation, false);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(navigation), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
     gtk_scrolled_window_set_overlay_scrolling(GTK_SCROLLED_WINDOW(navigation), false);
     gtk_widget_set_size_request(navigation, 250, -1);
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(navigation), sidebar);
     gtk_box_append(GTK_BOX(body), navigation);
+    help->phone_navigation = gtk_scrolled_window_new();
+    gtk_widget_set_name(help->phone_navigation, "marscalc-help-topic-picker");
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(help->phone_navigation), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_widget_set_hexpand(help->phone_navigation, true);
+    gtk_widget_set_vexpand(help->phone_navigation, true);
+    gtk_widget_set_visible(help->phone_navigation, false);
+    GtkWidget *phone_topics = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(help->phone_navigation), phone_topics);
+    gtk_box_append(GTK_BOX(body), help->phone_navigation);
     gtk_box_append(GTK_BOX(body), help->stack);
     help->empty = calc_help_label("No matching help. Try a function name or a shorter phrase.", NULL);
     gtk_widget_set_name(help->empty, "marscalc-help-empty");
     gtk_widget_set_visible(help->empty, false);
     gtk_box_append(GTK_BOX(body), help->empty);
     for (unsigned i = 0; i < G_N_ELEMENTS(topics); ++i) {
-        GtkWidget *scroll = gtk_scrolled_window_new();
+        GtkWidget *scroll = help->page_scrolls[i] = gtk_scrolled_window_new();
         GtkWidget *container = help->pages[i] = i == CALC_HELP_SEQUENCE ?
                                                 calc_help_sequence_pin_wrap(GTK_SCROLLED_WINDOW(scroll)) : scroll;
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -490,8 +649,24 @@ static void calc_help_guide(calc_help_t *help)
             gtk_list_box_set_filter_func(GTK_LIST_BOX(help->reference), calc_help_filter, help, NULL);
             gtk_box_append(GTK_BOX(page), help->reference);
         }
-        gtk_stack_add_titled(GTK_STACK(help->stack), container, topics[i].id, calc_help_topic_title(i, help->rpn));
+        GtkStackPage *stack_page = gtk_stack_add_titled(GTK_STACK(help->stack), container, topics[i].id,
+                                                       calc_help_topic_title(i, help->rpn));
+        GtkWidget *choice = help->phone_topics[i] = gtk_button_new();
+        GtkWidget *caption = gtk_label_new(calc_help_topic_title(i, help->rpn));
+        gtk_label_set_xalign(GTK_LABEL(caption), 0);
+        gtk_label_set_wrap(GTK_LABEL(caption), true);
+        gtk_button_set_child(GTK_BUTTON(choice), caption);
+        gtk_widget_add_css_class(choice, "help-topic-choice");
+        char *name = g_strdup_printf("marscalc-help-topic-%s", topics[i].id);
+        gtk_widget_set_name(choice, name);
+        g_free(name);
+        g_object_set_data(G_OBJECT(choice), "calc-help-topic", GUINT_TO_POINTER(i));
+        g_signal_connect(choice, "clicked", G_CALLBACK(calc_help_phone_topic_clicked), help);
+        gtk_box_append(GTK_BOX(phone_topics), choice);
+        g_signal_connect(stack_page, "notify::title", G_CALLBACK(calc_help_topic_changed), help);
     }
+    g_signal_connect(help->stack, "notify::visible-child", G_CALLBACK(calc_help_topic_changed), help);
+    calc_help_topic_changed(NULL, NULL, help);
     g_signal_connect(help->search, "search-changed", G_CALLBACK(calc_help_search), help);
     if (help->phone_width) calc_help_set_phone_size(help, help->phone_width, help->phone_height);
 }
@@ -645,6 +820,11 @@ static void calc_help_unsubscribe(GWeakRef *reference, calc_help_t *help)
 void calc_help_free(calc_help_t *help)
 {
     if (!help) return;
+    help->closing = true;
+    if (help->phone_width && !--phone_help_users) {
+        g_signal_remove_emission_hook(g_signal_lookup("map", GTK_TYPE_WIDGET), phone_help_map_hook);
+        phone_help_map_hook = 0;
+    }
     calc_help_bind_keypad(help, NULL);
     g_weak_ref_clear(&help->keypad_ref);
     /* Disarm a deferred search even when its widget outlives the closed guide for one GTK frame. */
@@ -690,6 +870,7 @@ static void calc_help_refresh_topic(calc_help_t *help, unsigned index)
     const char *title = calc_help_topic_title(index, help->rpn);
     gtk_label_set_text(GTK_LABEL(gtk_widget_get_first_child(page)), title);
     gtk_stack_page_set_title(gtk_stack_get_page(GTK_STACK(help->stack), help->pages[index]), title);
+    gtk_label_set_text(GTK_LABEL(gtk_button_get_child(GTK_BUTTON(help->phone_topics[index]))), title);
     gtk_box_remove(GTK_BOX(page), help->topic_bodies[index]);
     help->topic_bodies[index] = calc_help_topic_body_new(help, index);
     gtk_box_append(GTK_BOX(page), help->topic_bodies[index]);

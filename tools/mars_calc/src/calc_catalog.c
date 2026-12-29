@@ -725,7 +725,7 @@ static const char description_174[] =
 static const char family_175[] = "Arithmetic";
 static const char signature_175[] = "root(x, n)";
 static const char description_175[] =
-    "Principal root of x with integer order n>1; enter the radicand first, then the order.";
+    "Principal root of x with finite non-zero real or complex order n; enter the radicand first, then the order.";
 static const char family_176[] = "Arithmetic";
 static const char signature_176[] = "round(x)";
 static const char description_176[] =

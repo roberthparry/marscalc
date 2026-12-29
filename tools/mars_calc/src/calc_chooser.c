@@ -19,7 +19,8 @@
 #include "calc_layout_internal.h"
 
 typedef struct {
-    GtkWidget *button, *popover, *search, *list, *scroll, *argument_row, *arguments, *fixed_arguments, *apply, *signature;
+    GtkWidget *button, *popover, *box, *toolbar, *actions, *search, *list, *scroll;
+    GtkWidget *argument_row, *arguments, *fixed_arguments, *apply, *signature;
     calc_function_selected_fn selected;
     calc_constant_selected_fn constant_selected;
     void *context;
@@ -29,7 +30,7 @@ typedef struct {
     GtkListBoxRow **rows;
     GtkListBoxRow *constants[CALC_NAMED_CONSTANTS];
     unsigned shortcut_count;
-    bool rpn;
+    bool rpn, compact;
 } calc_chooser_t;
 
 static void calc_chooser_free(gpointer data)
@@ -78,7 +79,8 @@ static void calc_chooser_arguments(calc_chooser_t *chooser)
     const calc_function_t *function = chooser->function;
     bool variable = function && function->minimum_arity != function->maximum_arity;
     bool adjustable = variable && chooser->rpn;
-    gtk_widget_set_visible(chooser->argument_row, function && function->maximum_arity > 0);
+    gtk_widget_set_visible(chooser->argument_row, function && function->maximum_arity > 0 &&
+                                                (!chooser->compact || adjustable));
     gtk_widget_set_visible(chooser->arguments, adjustable);
     gtk_widget_set_visible(chooser->fixed_arguments, !adjustable);
     if (function) {
@@ -160,14 +162,17 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     gtk_menu_button_set_label(GTK_MENU_BUTTON(chooser->button), "ƒ(x)");
     calc_header_tooltip(chooser->button, "More functions");
     chooser->popover = gtk_popover_new();
-    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    GtkWidget *box = chooser->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_start(box, 12);
     gtk_widget_set_margin_end(box, 12);
     gtk_widget_set_margin_top(box, 12);
     gtk_widget_set_margin_bottom(box, 12);
     chooser->search = gtk_search_entry_new();
     g_object_set(chooser->search, "placeholder-text", "Search functions or mathematical families", NULL);
-    gtk_box_append(GTK_BOX(box), chooser->search);
+    chooser->toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_hexpand(chooser->search, true);
+    gtk_box_append(GTK_BOX(chooser->toolbar), chooser->search);
+    gtk_box_append(GTK_BOX(box), chooser->toolbar);
     GtkWidget *scroll = chooser->scroll = gtk_scrolled_window_new();
     gtk_widget_set_size_request(scroll, 430, 280);
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -211,7 +216,7 @@ GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_se
     gtk_label_set_wrap(GTK_LABEL(chooser->signature), true);
     gtk_label_set_max_width_chars(GTK_LABEL(chooser->signature), 48);
     gtk_box_append(GTK_BOX(box), chooser->signature);
-    GtkWidget *actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *actions = chooser->actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     chooser->argument_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_box_append(GTK_BOX(chooser->argument_row), gtk_label_new("Arguments"));
     chooser->arguments = gtk_spin_button_new_with_range(0, 64, 1);
@@ -240,7 +245,24 @@ void calc_chooser_set_phone_size(GtkWidget *widget, unsigned width, unsigned hei
 {
     calc_chooser_t *chooser = widget ? g_object_get_data(G_OBJECT(widget), "calc-chooser") : NULL;
     if (!chooser || width < 64) return;
-    gtk_widget_set_size_request(chooser->scroll, (int)MIN(430u, width - 64), width < height ? 240 : 80);
+    chooser->compact = height < 240;
+    gtk_widget_set_size_request(chooser->scroll, (int)MIN(chooser->compact ? 600u : 430u, width - 64),
+                                chooser->compact ? 32 : width < height ? 240 : 80);
+    GtkWidget *parent = gtk_widget_get_parent(chooser->actions);
+    GtkWidget *destination = chooser->compact ? chooser->toolbar : chooser->box;
+    if (parent != destination) {
+        g_object_ref(chooser->actions);
+        gtk_box_remove(GTK_BOX(parent), chooser->actions);
+        gtk_box_append(GTK_BOX(destination), chooser->actions);
+        g_object_unref(chooser->actions);
+    }
+    gtk_widget_set_visible(chooser->signature, !chooser->compact);
+    gtk_box_set_spacing(GTK_BOX(chooser->box), chooser->compact ? 2 : 8);
+    gtk_widget_set_margin_top(chooser->box, chooser->compact ? 2 : 12);
+    gtk_widget_set_margin_bottom(chooser->box, chooser->compact ? 2 : 12);
+    if (chooser->compact) gtk_widget_add_css_class(chooser->popover, "phone-keyboard");
+    else gtk_widget_remove_css_class(chooser->popover, "phone-keyboard");
+    calc_chooser_arguments(chooser);
     gtk_label_set_max_width_chars(GTK_LABEL(chooser->signature), (int)MIN(48u, (width - 64) / 9));
     gtk_popover_set_has_arrow(GTK_POPOVER(chooser->popover), false);
 }

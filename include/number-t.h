@@ -2064,17 +2064,19 @@ number_t num_sqrt(const number_t number);
 number_t num_cubrt(const number_t number);
 
 /**
- * @brief Return the single principal root for a real integer order greater than one.
+ * @brief Return the single principal root for a finite, non-zero real or complex order.
  * @param number Borrowed valid radicand, unchanged and never retained.
- * @param order Borrowed mathematically integral real index in the range two through INT_MAX;
- * ordinary integral floating values and real-valued complex containers are accepted as indices.
+ * @param order Borrowed valid finite, non-zero index, unchanged and never retained.
  * @return Independent result released with num_destroy(), or invalid with EINVAL for an invalid
- * radicand, EDOM for an invalid index, or ENOMEM/EOVERFLOW on failure. The result uses the radicand's
- * effective precision; the exact index does not increase its budget. Orders two and three retain
- * their existing square/cube-root rules. Positive captured dyadics and exact rational radicands of
- * orders four through one hundred use exact final rounding witnesses. Named constants grow with working precision.
- * Negative real and non-real radicands use the principal complex branch. Large orders and principal
- * continuations use guarded logarithmic-power refinement, without a universal rounding certificate.
+ * radicand, EDOM for an invalid, zero or non-finite index, or ENOMEM/EOVERFLOW on failure.
+ * For non-zero radicands the principal value is exp(Log(number)/order), using the principal natural logarithm.
+ * Order one returns a clone. A zero radicand gives zero when the order has a positive real part;
+ * other orders of a zero radicand return invalid with EDOM.
+ * Integer orders from two through INT_MAX use the radicand's effective precision; an exact integer
+ * index does not increase its budget. General orders use the operands' combined precision. Orders two and three retain
+ * their existing square/cube-root rules. Exact results are retained where supported, and named constants
+ * grow with working precision. Negative real and non-real radicands use the principal complex branch.
+ * Floating results are approximations; correct rounding is not guaranteed for every input.
  * Inputs, defaults and host rounding modes are unchanged; ordinary ownership scopes apply.
  * Independent immutable calls are reentrant.
  */

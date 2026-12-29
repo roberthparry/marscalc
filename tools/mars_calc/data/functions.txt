@@ -176,7 +176,7 @@ real|Arithmetic|1|1|1|num_real_part|real(x)|0|Real component of a complex number
 rect|Arithmetic|1|1|1|num_rect|rect(x)|0|Unit rectangular pulse with half-height endpoints.
 remainder|Arithmetic|2|2|2|num_mod|remainder(x, y)|0|Remainder of the first operand divided by the second.
 re|Arithmetic|1|1|1|num_real_part|re(x)|0|Real component of a complex number.
-root|Arithmetic|2|2|2|num_root|root(x, n)|0|Principal root of x with integer order n>1; enter the radicand first, then the order.
+root|Arithmetic|2|2|2|num_root|root(x, n)|0|Principal root of x with finite non-zero real or complex order n; enter the radicand first, then the order.
 roundn|Arithmetic|2|2|2|calc_roundn|roundn(x, decimal_places)|0|Round x to the requested number of decimal places.
 rounds|Arithmetic|2|2|2|calc_rounds|rounds(x, significant_digits)|0|Round x to the requested number of significant digits.
 round|Arithmetic|1|1|1|num_round|round(x)|0|Round to the nearest integer.

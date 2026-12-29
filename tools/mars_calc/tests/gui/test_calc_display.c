@@ -737,6 +737,7 @@ static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget
                 row && GTK_IS_LABEL(row) ? gtk_label_get_text(GTK_LABEL(row)) : "missing",
                 bounds.origin.y, bounds.size.height);
         complete = row && GTK_IS_LABEL(row) && !strcmp(gtk_label_get_text(GTK_LABEL(row)), values[i]) &&
+            !gtk_label_get_selectable(GTK_LABEL(row)) &&
             positioned && bounds.origin.y >= -0.5 &&
             bounds.origin.y + bounds.size.height <= gtk_widget_get_height(scroll) + 0.5 && complete;
     }
@@ -747,6 +748,22 @@ static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget
     settle();
     ok = check(!strcmp(calc_display_input(display), "123.5") && calc_depth(calculator) == 4,
                "Portrait restores the stack allocation without changing pending entry or committed registers") && ok;
+    GtkWidget *editor = calc_display_editor(display);
+    char *input_method = NULL;
+    g_object_get(editor, "im-module", &input_method, NULL);
+    ok = check(!g_strcmp0(input_method, "simple") &&
+               (gtk_text_view_get_input_hints(GTK_TEXT_VIEW(editor)) & GTK_INPUT_HINT_INHIBIT_OSK),
+               "Mobile display focus suppresses the phone keyboard while preserving hardware-keyboard editing") && ok;
+    g_free(input_method);
+    GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
+    GtkTextIter start, end;
+    gtk_text_buffer_get_bounds(buffer, &start, &end);
+    gtk_text_buffer_select_range(buffer, &end, &start);
+    ok = check(!gtk_text_buffer_get_has_selection(buffer) && gtk_text_view_get_editable(GTK_TEXT_VIEW(editor)),
+               "Mobile entry retains editing but cannot highlight text") && ok;
+    gtk_text_buffer_insert_at_cursor(buffer, "6", 1);
+    ok = check(!strcmp(calc_display_input(display), "123.56"), "Mobile typing still inserts at the entry caret") && ok;
+    ok = calc_display_set_input(display, "123.5") && ok;
     calc_display_set_phone_landscape(display, true);
     gtk_window_set_default_size(GTK_WINDOW(window), 720, 362);
     settle();
@@ -754,8 +771,42 @@ static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget
     ok = check(before && after && !strcmp(string_c_str(before), string_c_str(after)) &&
                !strcmp(calc_display_input(display), "123.5") && calc_depth(calculator) == 4,
                "Repeated phone rotation retains the answer, entry and complete RPN stack") && ok;
+    const char *long_entry = "123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890";
+    ok = calc_display_set_input(display, long_entry) && ok;
+    settle();
+    GtkWidget *bar = find_name(window, "marscalc-stack-horizontal");
+    GtkAdjustment *horizontal = gtk_scrollbar_get_adjustment(GTK_SCROLLBAR(bar));
+    GtkWidget *answer_scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
+    GListModel *controllers = gtk_widget_observe_controllers(answer_scroll);
+    GtkGestureDrag *pan = NULL;
+    for (unsigned i = 0; i < g_list_model_get_n_items(controllers); ++i) {
+        GtkEventController *controller = g_list_model_get_item(controllers, i);
+        if (!g_strcmp0(gtk_event_controller_get_name(controller), "marscalc-phone-pan")) pan = GTK_GESTURE_DRAG(controller);
+        else g_object_unref(controller);
+    }
+    if (pan) {
+        gtk_adjustment_set_value(horizontal, 0);
+        g_signal_emit_by_name(pan, "drag-begin", 0.0, 0.0);
+        g_signal_emit_by_name(pan, "drag-update", -60.0, 0.0);
+    }
+    ok = check(pan && gtk_gesture_single_get_touch_only(GTK_GESTURE_SINGLE(pan)) &&
+               gtk_adjustment_get_value(horizontal) > 20 && !gtk_text_buffer_get_has_selection(buffer) &&
+               !strcmp(calc_display_input(display), long_entry),
+               "Horizontal mobile entry drags pan the shared display without selecting or changing text") && ok;
+    g_object_unref(controllers);
     calc_display_set_phone(display, false);
+    input_method = NULL;
+    g_object_get(editor, "im-module", &input_method, NULL);
+    ok = check(!input_method && gtk_text_view_get_input_hints(GTK_TEXT_VIEW(editor)) == GTK_INPUT_HINT_NONE,
+               "Returning to desktop restores its normal display input method and keyboard policy") && ok;
+    g_free(input_method);
     gtk_widget_remove_css_class(window, "phone");
+    gtk_text_buffer_get_bounds(buffer, &start, &end);
+    gtk_text_buffer_select_range(buffer, &end, &start);
+    ok = check(gtk_text_buffer_get_has_selection(buffer) && pan &&
+               gtk_event_controller_get_propagation_phase(GTK_EVENT_CONTROLLER(pan)) == GTK_PHASE_NONE,
+               "Desktop text selection remains available and the phone pan gesture is disabled") && ok;
+    g_clear_object(&pan);
     string_free(before);
     string_free(after);
     return ok;
