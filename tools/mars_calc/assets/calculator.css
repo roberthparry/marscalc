@@ -301,10 +301,6 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
 .calculator.phone button.titlebar-control.precision-step {
     min-width: 24px; min-height: 24px; padding: 0 2px; font-size: 18px;
 }
-.calculator.phone .phone-tools {
-    padding: 4px; border: 1px solid @calc_line; border-radius: 8px; background: @calc_panel;
-}
-.calculator.phone .phone-tools button.setting-indicator { min-height: 24px; }
 .calculator.phone .content { padding: 4px; border-radius: 10px; }
 .calculator.phone .key, .calculator.phone .key-menu > button {
     min-width: 0; min-height: 38px; padding: 2px 1px; font-size: 16px; border-radius: 8px;

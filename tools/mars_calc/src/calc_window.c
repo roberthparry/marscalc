@@ -6,7 +6,7 @@
  * the main thread commits it only after success, keeping cancellation and errors from damaging the live stack.
  * The display alternates ordinary entry/results and a persistent optional register grid with a pending-entry row.
  * Tables dispatch keypad actions, keyboard events and worker jobs, identifying jobs which may replay earlier work.
- * The phone landscape layout moves existing controls beside the enlarged register display instead of using a title bar.
+ * The phone landscape layout hides the title bar so the register display and keypad use the complete safe width.
  * GTK owns widget lifetimes; each task retains the window until completion.
  */
 #include <stdlib.h>
@@ -60,7 +60,7 @@ typedef struct {
     calc_help_t *help;
     GtkWidget *mode, *skin, *precision, *precision_label, *custom, *custom_units, *custom_apply;
     GtkWidget *settings, *settings_close, *mode_indicator, *angle_indicator, *precision_less, *precision_more, *app_icon;
-    GtkWidget *header, *indicators, *precision_controls, *phone_tools, *phone_precision, *phone_modes, *phone_menus;
+    GtkWidget *header;
     GtkWidget *angles, *dms, *percent, *sound_switch;
     calc_sound_t *sound;
     GtkWidget *inverse, *hyperbolic, *factorial, *fraction, *pi, *exponent, *negate, *inverse_keys[CALC_TRIG_KEYS];
@@ -3113,7 +3113,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
     GtkWidget *title = gtk_label_new(window->phone ? "Marscalc" : gtk_window_get_title(GTK_WINDOW(window->window)));
     gtk_widget_add_css_class(title, "title");
     gtk_box_append(GTK_BOX(title_box), title);
-    GtkWidget *indicators = window->indicators = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    GtkWidget *indicators = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
     gtk_widget_set_halign(indicators, GTK_ALIGN_CENTER);
     gtk_widget_add_css_class(indicators, "setting-indicators");
     window->mode_indicator = calc_header_indicator_new(NULL, false);
@@ -3125,7 +3125,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
     window->precision_label = gtk_label_new("");
     gtk_box_append(GTK_BOX(indicators), window->mode_indicator);
     gtk_box_append(GTK_BOX(indicators), window->angle_indicator);
-    GtkWidget *precision_controls = window->precision_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
+    GtkWidget *precision_controls = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
     gtk_box_append(GTK_BOX(precision_controls), window->precision_label);
     GtkWidget *precision_buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 3);
     window->precision_less = calc_header_indicator_new("−", true);
@@ -3172,28 +3172,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
                                 "Enter a calculation; Enter evaluates it. Stack can stay visible above the entry and result.");
     GtkWidget *display_frame = gtk_overlay_new();
     gtk_overlay_set_child(GTK_OVERLAY(display_frame), calc_display_widget(window->display));
-    if (window->phone) {
-        GtkWidget *display_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_hexpand(display_frame, true);
-        gtk_box_append(GTK_BOX(display_row), display_frame);
-        window->phone_tools = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
-        gtk_widget_add_css_class(window->phone_tools, "phone-tools");
-        gtk_widget_add_css_class(window->phone_tools, "setting-indicators");
-        gtk_widget_set_valign(window->phone_tools, GTK_ALIGN_CENTER);
-        window->phone_precision = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        window->phone_modes = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        window->phone_menus = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        GtkWidget *rows[] = {window->phone_precision, window->phone_modes, window->phone_menus};
-        for (unsigned i = 0; i < G_N_ELEMENTS(rows); ++i) {
-            gtk_widget_set_halign(rows[i], GTK_ALIGN_CENTER);
-            gtk_box_append(GTK_BOX(window->phone_tools), rows[i]);
-        }
-        gtk_widget_set_visible(window->phone_tools, false);
-        gtk_box_append(GTK_BOX(display_row), window->phone_tools);
-        gtk_box_append(GTK_BOX(window->body), display_row);
-    } else {
-        gtk_box_append(GTK_BOX(window->body), display_frame);
-    }
+    gtk_box_append(GTK_BOX(window->body), display_frame);
     GtkWidget *grid = window->keypad = gtk_grid_new();
     gtk_widget_set_vexpand(grid, true);
     gtk_grid_set_row_spacing(GTK_GRID(grid), CALC_KEYPAD_ROW_GAP);
@@ -3497,37 +3476,12 @@ static void calc_phone_panels_size(GSimpleAction *action, GVariant *parameter, g
         calc_shortcuts_phone_columns(GTK_GRID(window->keypad))));
 }
 
-/* Move the original widgets so their callbacks, current settings and accessibility descriptions stay intact. */
-static void calc_phone_move_control(GtkWidget *widget, GtkWidget *source, GtkWidget *destination)
-{
-    g_object_ref(widget);
-    if (GTK_IS_HEADER_BAR(source)) gtk_header_bar_remove(GTK_HEADER_BAR(source), widget);
-    else gtk_box_remove(GTK_BOX(source), widget);
-    if (GTK_IS_HEADER_BAR(destination)) gtk_header_bar_pack_end(GTK_HEADER_BAR(destination), widget);
-    else gtk_box_append(GTK_BOX(destination), widget);
-    g_object_unref(widget);
-}
-
 static void calc_phone_orientation(calc_window_t *window, bool landscape)
 {
     if (window->phone_landscape == landscape) return;
-    GtkWidget *modes[] = {window->mode_indicator, window->angle_indicator};
-    for (unsigned i = 0; i < G_N_ELEMENTS(modes); ++i)
-        calc_phone_move_control(modes[i], landscape ? window->indicators : window->phone_modes,
-                                landscape ? window->phone_modes : window->indicators);
-    calc_phone_move_control(window->precision_controls, landscape ? window->indicators : window->phone_precision,
-                            landscape ? window->phone_precision : window->indicators);
-    gtk_orientable_set_orientation(GTK_ORIENTABLE(window->precision_controls),
-                                   landscape ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
-    GtkWidget *menus[] = {window->settings, calc_help_button(window->help)};
-    for (unsigned i = 0; i < G_N_ELEMENTS(menus); ++i) {
-        GtkWidget *button = menus[landscape ? 1 - i : i];
-        gtk_menu_button_popdown(GTK_MENU_BUTTON(button));
-        calc_phone_move_control(button, landscape ? window->header : window->phone_menus,
-                                landscape ? window->phone_menus : window->header);
-    }
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(window->settings));
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(calc_help_button(window->help)));
     gtk_widget_set_visible(window->header, !landscape);
-    gtk_widget_set_visible(window->phone_tools, landscape);
     window->phone_landscape = landscape;
 }
 
