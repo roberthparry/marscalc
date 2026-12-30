@@ -189,13 +189,14 @@ CALC_SNAP_EXPORTER := $(abspath $(BUILD_DIR)/tools/package_marscalc_source)
 CALC_SNAP_SRCS := tools/mars_calc/tools/package_marscalc_snap.c tools/mars_calc/tools/package_marscalc_snap_stage.c \
     tools/mars_calc/tools/release_marscalc_process.c
 CALC_SNAP_TOOL := $(BUILD_DIR)/tools/package_marscalc_snap
+CALC_PROCESS_SRC := src/process/process.c
 export CALC_SNAP_VERSION CALC_SNAP_DIR CALC_SNAP_ROOT CALC_SNAP_BASE CALC_SNAP_EXPORTER
 
 $(CALC_SNAP_TOOL): $(CALC_SNAP_SRCS) tools/mars_calc/internal/package_marscalc_snap_internal.h \
     tools/mars_calc/internal/release_marscalc_internal.h \
-    src/file/file_hash.c $(MARSNUM_STATIC_LIB)
+    src/file/file_hash.c $(CALC_PROCESS_SRC) include/process-t.h $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_SNAP_SRCS) src/file/file_hash.c \
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_SNAP_SRCS) src/file/file_hash.c $(CALC_PROCESS_SRC) \
 	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: snap-marscalc check-marscalc-snap
@@ -221,9 +222,9 @@ export CALC_RELEASE_VERSION CALC_RELEASE_REVISION CALC_RELEASE_DIR CALC_RELEASE_
 export CALC_RELEASE_26_ROOT CALC_RELEASE_26_BUILD_ROOT CALC_RELEASE_JOBS CALC_RELEASE_EPOCH CALC_RELEASE_EXPORTER
 
 $(CALC_RELEASE_TOOL): $(CALC_RELEASE_SRCS) tools/mars_calc/internal/release_marscalc_internal.h \
-    src/file/file_hash.c $(MARSNUM_STATIC_LIB)
+    src/file/file_hash.c $(CALC_PROCESS_SRC) include/process-t.h $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_RELEASE_SRCS) src/file/file_hash.c \
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_RELEASE_SRCS) src/file/file_hash.c $(CALC_PROCESS_SRC) \
 	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: release-marscalc check-marscalc-release
@@ -233,9 +234,12 @@ release-marscalc: $(CALC_RELEASE_TOOL) $(BUILD_DIR)/tools/package_marscalc_sourc
 check-marscalc-release: $(CALC_RELEASE_TOOL)
 	"$(CALC_RELEASE_TOOL)" --check
 
-$(BUILD_DIR)/tools/test_release_marscalc: tools/mars_calc/tests/packaging/test_release_marscalc.c $(MARSNUM_STATIC_LIB)
+$(BUILD_DIR)/tools/test_release_marscalc: tools/mars_calc/tests/packaging/test_release_marscalc.c \
+    tools/mars_calc/tools/release_marscalc_process.c tools/mars_calc/internal/release_marscalc_internal.h \
+    $(CALC_PROCESS_SRC) include/process-t.h $(MARSNUM_STATIC_LIB)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDES) $< $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $< tools/mars_calc/tools/release_marscalc_process.c \
+	    $(CALC_PROCESS_SRC) $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) -o $@
 
 .PHONY: test_marscalc_release
 test_marscalc_release: $(BUILD_DIR)/tools/test_release_marscalc $(CALC_RELEASE_TOOL)

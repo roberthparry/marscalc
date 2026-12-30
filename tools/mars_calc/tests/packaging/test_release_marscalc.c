@@ -19,6 +19,8 @@
 #include "file-t.h"
 #include "format-t.h"
 #include "string-t.h"
+#define MARS_CALC_RELEASE_INTERNAL_ACCESS
+#include "release_marscalc_internal.h"
 
 static string_t *path(const char *root, const char *name)
 {
@@ -132,6 +134,31 @@ static bool check(bool condition, const char *name)
     return condition;
 }
 
+static bool test_phase_environment(const char *root)
+{
+    const char *previous = getenv("MAKEOVERRIDES");
+    char *saved = previous ? strdup(previous) : NULL;
+    bool ready = !previous || saved;
+    string_t *log = path(root, "phase.log"), *lock_path = path(root, "phase.lock");
+    int lock = ready && lock_path ? release_process_lock(string_c_str(lock_path)) : -1;
+    char descriptor[32];
+    snprintf(descriptor, sizeof descriptor, "%d", lock);
+    const char *arguments[] = {"/bin/sh", "-c",
+        "test -z \"${MAKEOVERRIDES+x}\" && test \"$PWD\" = \"$1\" && "
+        "test ! -e /proc/self/fd/\"$2\" && printf stdout && printf stderr >&2", "phase", root, descriptor, NULL};
+    bool ok = ready && log && lock >= 0 && !setenv("MAKEOVERRIDES", "parent-value", 1) &&
+              release_process_init() && release_process_run(root, string_c_str(log), arguments);
+    const char *retained = getenv("MAKEOVERRIDES");
+    ok = retained && !strcmp(retained, "parent-value") && ok;
+    file_t *file = log ? file_new(log) : NULL;
+    string_t *contents = file ? file_read_all_text(file) : NULL;
+    ok = contents && !strcmp(string_c_str(contents), "stdoutstderr") && ok;
+    bool restored = saved ? !setenv("MAKEOVERRIDES", saved, 1) : ready && !unsetenv("MAKEOVERRIDES");
+    if (lock >= 0) close(lock);
+    string_free(contents); file_free(file); string_free(lock_path); string_free(log); free(saved);
+    return check(ok && restored, "Release phases isolate their environment, directory, locks and merged output");
+}
+
 /* Check only temporary fixtures and the release command's observable failure contract. */
 int main(int argc, char **argv)
 {
@@ -148,6 +175,7 @@ int main(int argc, char **argv)
               write_at(root, "candidate/PUBLISHING.txt", "fixture\n") &&
               write_at(root, "candidate/previous.txt", "keep this release\n");
     if (ok) {
+        ok = test_phase_environment(root) && ok;
         const char *r24 = string_c_str(root24), *r26 = string_c_str(root26);
         ok = check(run(argv[1], root, r24, r26, "0.1.0", true, false, false) == 0 && unchanged(root),
                    "Preflight accepts root paths containing spaces without changing the release") && ok;

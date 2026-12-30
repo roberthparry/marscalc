@@ -17,7 +17,7 @@
 #include <stdbool.h>
 
 /**
- * @brief Install interrupt handlers which terminate the current child process group.
+ * @brief Install interrupt handlers which request cancellation of the current release phase.
  * @return True on success; false if a POSIX signal handler cannot be installed, with errno set.
  * Call once in the single-threaded coordinator before launching children. No ownership is transferred.
  */
@@ -30,7 +30,9 @@ bool release_process_init(void);
  * @param arguments Borrowed NULL-terminated argument vector, including the executable name.
  * @return True only for a zero exit status; false on interruption, non-zero exit or process/I/O failure.
  * Strings remain caller-owned. A handled interruption requests termination of the child process group. Make jobserver and
- * inherited SDK overrides are removed in the child; phases specify their own build/test parallelism.
+ * inherited SDK overrides are removed from the copied child environment; the parent remains unchanged.
+ * Phases specify their own build/test parallelism. Cancellation grants the child leader one second to stop,
+ * then stops any remaining members of its owned group before collecting it.
  */
 bool release_process_run(const char *directory, const char *log, const char *const arguments[]);
 
