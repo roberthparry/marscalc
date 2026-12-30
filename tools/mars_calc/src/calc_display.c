@@ -40,7 +40,9 @@ typedef enum { CALC_DISPLAY_RESULT, CALC_DISPLAY_INPUT, CALC_DISPLAY_ERROR } cal
 
 struct _calc_display_t {
     GtkWidget *root, *scroll, *view, *stack_scroll, *stack_rows, *panes, *entry_header, *horizontal;
-    GtkWidget *horizontal_strip, *entry_unit, *answer_separator, *answer_overlay;
+    GtkWidget *horizontal_strip, *entry_unit, *answer_separator, *answer_overlay, *unit_column, *answer_accessory;
+    GtkWidget *answer_copy, *copy_notice;
+    guint copied_timeout;
     GtkEventController *wheel, *stack_wheel;
     GtkGesture *phone_pan;
     double phone_pan_start;
@@ -159,7 +161,9 @@ static void calc_display_layout(calc_display_t *display)
 {
     bool grid = calc_display_showing_stack(display);
     gtk_widget_set_visible(display->stack_rows, grid);
-    gtk_widget_set_visible(display->entry_header, grid);
+    bool heading = grid || display->answer_accessory;
+    gtk_widget_set_visible(display->entry_header, heading);
+    if (display->answer_copy) gtk_widget_set_visible(display->answer_copy, heading);
     gtk_label_set_text(GTK_LABEL(display->entry_header), display->mode == CALC_DISPLAY_ERROR ? "!" :
                        display->mode == CALC_DISPLAY_RESULT ? "Ans" : "E");
     gtk_accessible_update_property(GTK_ACCESSIBLE(display->entry_header), GTK_ACCESSIBLE_PROPERTY_LABEL,
@@ -199,11 +203,60 @@ static void calc_display_layout(calc_display_t *display)
     calc_display_queue_scroll(display);
 }
 
+static gboolean calc_display_copy_reset(gpointer data)
+{
+    calc_display_t *display = data;
+    display->copied_timeout = 0;
+    gtk_widget_set_opacity(display->entry_header, 1);
+    gtk_widget_set_visible(display->copy_notice, false);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(display->answer_copy), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                   "Copy complete answer", -1);
+    return G_SOURCE_REMOVE;
+}
+
+static void calc_display_copy_button(calc_display_t *display, bool phone)
+{
+    if (phone == (display->answer_copy != NULL)) return;
+    g_object_ref(display->entry_header);
+    if (phone) {
+        gtk_size_group_remove_widget(display->header_width, display->entry_header);
+        gtk_grid_remove(GTK_GRID(display->panes), display->entry_header);
+        GtkWidget *overlay = gtk_overlay_new();
+        gtk_overlay_set_child(GTK_OVERLAY(overlay), display->entry_header);
+        display->copy_notice = gtk_label_new("Copied");
+        gtk_widget_add_css_class(display->copy_notice, "answer-copy-notice");
+        gtk_widget_set_visible(display->copy_notice, false);
+        gtk_overlay_add_overlay(GTK_OVERLAY(overlay), display->copy_notice);
+        gtk_overlay_set_measure_overlay(GTK_OVERLAY(overlay), display->copy_notice, false);
+        display->answer_copy = gtk_button_new();
+        gtk_widget_add_css_class(display->answer_copy, "answer-copy");
+        gtk_button_set_child(GTK_BUTTON(display->answer_copy), overlay);
+        gtk_actionable_set_action_name(GTK_ACTIONABLE(display->answer_copy), "app.phone-copy");
+        gtk_actionable_set_action_target_value(GTK_ACTIONABLE(display->answer_copy), g_variant_new_boolean(true));
+        gtk_accessible_update_property(GTK_ACCESSIBLE(display->answer_copy), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                       "Copy complete answer", -1);
+        gtk_size_group_add_widget(display->header_width, display->answer_copy);
+        gtk_grid_attach(GTK_GRID(display->panes), display->answer_copy, 0, 2, 1, 1);
+    } else {
+        if (display->copied_timeout) g_source_remove(display->copied_timeout);
+        calc_display_copy_reset(display);
+        GtkWidget *overlay = gtk_button_get_child(GTK_BUTTON(display->answer_copy));
+        gtk_overlay_set_child(GTK_OVERLAY(overlay), NULL);
+        gtk_size_group_remove_widget(display->header_width, display->answer_copy);
+        gtk_grid_remove(GTK_GRID(display->panes), display->answer_copy);
+        display->answer_copy = display->copy_notice = NULL;
+        gtk_size_group_add_widget(display->header_width, display->entry_header);
+        gtk_grid_attach(GTK_GRID(display->panes), display->entry_header, 0, 2, 1, 1);
+    }
+    g_object_unref(display->entry_header);
+}
+
 /* Apply compact phone sizing and touch scrolling without changing values or entry text. */
 void calc_display_set_phone(calc_display_t *display, bool phone)
 {
     if (!display || display->phone == phone) return;
     display->phone = phone;
+    calc_display_copy_button(display, phone);
     gtk_text_view_set_input_hints(GTK_TEXT_VIEW(display->view), phone ? GTK_INPUT_HINT_INHIBIT_OSK : GTK_INPUT_HINT_NONE);
     /* The display keeps hardware-keyboard editing; only search and settings should request the phone keyboard. */
     g_object_set(display->view, "im-module", phone ? "simple" : NULL, NULL);
@@ -212,6 +265,17 @@ void calc_display_set_phone(calc_display_t *display, bool phone)
     gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(display->phone_pan),
                                                phone ? GTK_PHASE_CAPTURE : GTK_PHASE_NONE);
     calc_display_layout(display);
+}
+
+/* Acknowledge a completed browser clipboard write without changing the number viewport's allocation. */
+void calc_display_copy_confirm(calc_display_t *display)
+{
+    if (!display || !display->answer_copy) return;
+    if (display->copied_timeout) g_source_remove(display->copied_timeout);
+    gtk_widget_set_opacity(display->entry_header, 0);
+    gtk_widget_set_visible(display->copy_notice, true);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(display->answer_copy), GTK_ACCESSIBLE_PROPERTY_LABEL, "Copied", -1);
+    display->copied_timeout = g_timeout_add(1800, calc_display_copy_reset, display);
 }
 
 /* The title-bar-free landscape layout gives its recovered height to the register viewport. */
@@ -298,12 +362,44 @@ static void calc_display_changed(GtkTextBuffer *buffer, gpointer data)
         calc_display_queue_scroll(display);
 }
 
+static void calc_display_align_unit(calc_display_t *display, const GdkRectangle *glyph)
+{
+    if (!display->answer_accessory) return;
+    GtkLabel *unit = GTK_LABEL(display->entry_unit);
+    PangoLayout *layout = gtk_label_get_layout(unit);
+    int layout_y, height, view_y;
+    gtk_label_get_layout_offsets(unit, NULL, &layout_y);
+    pango_layout_get_pixel_size(layout, NULL, &height);
+    int available = gtk_widget_get_height(display->entry_unit) - height;
+    if (available <= 0) return;
+    gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(display->view), GTK_TEXT_WINDOW_WIDGET,
+                                         0, glyph->y, NULL, &view_y);
+    graphene_point_t source = GRAPHENE_POINT_INIT(0, view_y + glyph->height / 2.0), target;
+    if (!gtk_widget_compute_point(display->view, display->entry_unit, &source, &target)) return;
+    double difference = target.y - layout_y - height / 2.0;
+    if (fabs(difference) > 0.5)
+        gtk_label_set_yalign(unit, CLAMP(gtk_label_get_yalign(unit) + difference / available, 0, 1));
+}
+
+static void calc_display_measure_unit_column(calc_display_t *display)
+{
+    if (!display->answer_accessory || !gtk_widget_get_visible(display->answer_accessory)) return;
+    int control_height, unit_height, requested_height;
+    gtk_widget_measure(display->answer_accessory, GTK_ORIENTATION_VERTICAL, -1, &control_height, NULL, NULL, NULL);
+    gtk_widget_measure(display->entry_unit, GTK_ORIENTATION_VERTICAL, -1, &unit_height, NULL, NULL, NULL);
+    gtk_widget_get_size_request(display->unit_column, NULL, &requested_height);
+    /* A centred single-line marker needs the same free space above and below the accessory's height. */
+    int height = 2 * control_height + unit_height;
+    if (requested_height != height) gtk_widget_set_size_request(display->unit_column, -1, height);
+}
+
 static gboolean calc_display_scroll_bottom(GtkWidget *widget, GdkFrameClock *clock, gpointer data)
 {
     (void)widget;
     (void)clock;
     calc_display_t *display = data;
     calc_display_render_answer(display);
+    calc_display_measure_unit_column(display);
     {
         GtkTextIter start, end;
         gtk_text_buffer_get_bounds(display->buffer, &start, &end);
@@ -338,6 +434,7 @@ static gboolean calc_display_scroll_bottom(GtkWidget *widget, GdkFrameClock *clo
             gtk_text_iter_backward_char(&unit);
             gtk_text_view_get_iter_location(GTK_TEXT_VIEW(display->view), &unit, &bounds);
             gtk_text_view_get_visible_rect(GTK_TEXT_VIEW(display->view), &visible);
+            calc_display_align_unit(display, &bounds);
         }
         gtk_widget_set_opacity(display->entry_unit,
             imaginary && bounds.x + bounds.width > visible.x + visible.width ? 1 : 0);
@@ -438,7 +535,7 @@ static void calc_display_render_answer(calc_display_t *display)
         display->grid_rendered = false;
     }
     gtk_label_set_text(GTK_LABEL(display->entry_unit), !structured || !display->answer_imaginary_line ? "" :
-                       display->answer_split ? "\ni" : "i");
+                       display->answer_split && !display->answer_accessory ? "\ni" : "i");
     gtk_widget_set_opacity(display->entry_unit, 0);
     GtkWidget *widgets[] = {display->view, display->entry_header, display->entry_unit};
     for (unsigned i = 0; i < G_N_ELEMENTS(widgets); ++i) {
@@ -618,11 +715,39 @@ void calc_display_add_answer_control(calc_display_t *display, GtkWidget *control
     gtk_overlay_set_measure_overlay(GTK_OVERLAY(display->answer_overlay), control, false);
 }
 
+/* Reserve the top of the right-hand unit column for accessories, above the imaginary marker. */
+void calc_display_set_answer_accessory(calc_display_t *display, GtkWidget *control)
+{
+    if (!display || (control && gtk_widget_get_parent(control))) return;
+    if (!display->unit_column) {
+        g_object_ref(display->entry_unit);
+        gtk_size_group_remove_widget(display->unit_width, display->entry_unit);
+        gtk_grid_remove(GTK_GRID(display->panes), display->entry_unit);
+        display->unit_column = gtk_overlay_new();
+        gtk_widget_add_css_class(display->unit_column, "answer-unit-column");
+        gtk_widget_set_vexpand(display->entry_unit, true);
+        gtk_overlay_set_child(GTK_OVERLAY(display->unit_column), display->entry_unit);
+        g_object_unref(display->entry_unit);
+        gtk_size_group_add_widget(display->unit_width, display->unit_column);
+        gtk_grid_attach(GTK_GRID(display->panes), display->unit_column, 2, 2, 1, 1);
+    }
+    if (display->answer_accessory)
+        gtk_overlay_remove_overlay(GTK_OVERLAY(display->unit_column), display->answer_accessory);
+    display->answer_accessory = control;
+    if (control) {
+        gtk_overlay_add_overlay(GTK_OVERLAY(display->unit_column), control);
+        gtk_overlay_set_measure_overlay(GTK_OVERLAY(display->unit_column), control, true);
+    } else gtk_widget_set_size_request(display->unit_column, -1, -1);
+    gtk_label_set_yalign(GTK_LABEL(display->entry_unit), 0.5);
+    calc_display_layout(display);
+}
+
 /* Disconnect borrowed callbacks before releasing the widget tree and cached text. */
 void calc_display_free(calc_display_t *display)
 {
     if (!display)
         return;
+    if (display->copied_timeout) g_source_remove(display->copied_timeout);
     g_signal_handlers_disconnect_by_data(display->buffer, display);
     g_signal_handlers_disconnect_by_data(display->view, display);
     g_signal_handlers_disconnect_by_data(display->wheel, display);
@@ -658,6 +783,13 @@ GtkWidget *calc_display_widget(const calc_display_t *display)
 GtkWidget *calc_display_editor(const calc_display_t *display)
 {
     return display ? display->view : NULL;
+}
+
+/* Measure the phone's labelled Copy target without treating the scrollable digits as a button. */
+bool calc_display_answer_copy_bounds(const calc_display_t *display, GtkWidget *target, graphene_rect_t *bounds)
+{
+    return display && target && bounds && display->answer_copy && gtk_widget_get_mapped(display->answer_copy) &&
+           gtk_widget_compute_bounds(display->answer_copy, target, bounds);
 }
 
 /* Borrow the independently scrollable, read-only stack view. */

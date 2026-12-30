@@ -48,6 +48,15 @@ const char *calc_skin_name(const calc_skins_t *skins, unsigned index);
 bool calc_skin_apply(const calc_skins_t *skins, unsigned index, GtkCssProvider *provider, GtkPicture *picture);
 
 /**
+ * @brief Export one skin's colours as CSS custom properties for the served calculator controls.
+ * @param skins Borrowed live palette catalogue; NULL is rejected.
+ * @param index Zero-based palette index, less than calc_skins_count().
+ * @return Owned CSS released with string_free(), or NULL for invalid arguments or allocation failure.
+ * The palette is unchanged and no files are written. Call on the owning GTK main thread.
+ */
+string_t *calc_skin_palette_css(const calc_skins_t *skins, unsigned index);
+
+/**
  * @brief Recolour the shared calculator SVG using the selected skin's existing palette.
  * @param skins Borrowed skin catalogue. @param index Zero-based skin index.
  * @return Owned complete SVG released with string_free(), or NULL on invalid arguments, malformed assets or allocation failure.

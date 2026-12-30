@@ -36,22 +36,36 @@ typedef void (*calc_constant_selected_fn)(void *context, const char *name);
  * @brief Create a searchable menu of functions unavailable on the keypad, with signatures and argument counts.
  * @param selected Required function callback. @param constant_selected Required named-constant callback.
  * @param context Borrowed callback context, never released here.
- * @return Floating GTK menu button for parenting; its owned chooser state is freed with the widget.
+ * @param screens Borrowed phone page stack containing a page named "calculator", or NULL for a desktop popup.
+ * The stack must outlive the returned button; its new "functions" page is owned by GTK.
+ * @return Floating chooser button for parenting; its owned state is freed with the widget.
+ * The phone button opens a separate screen; the desktop menu button opens a popup. Call on the GTK main thread.
+ * Each phone opening retains the search but clears the selection and hides confirmation until a new choice is made.
  */
-GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_selected_fn constant_selected, void *context);
+GtkWidget *calc_chooser_new(calc_function_selected_fn selected, calc_constant_selected_fn constant_selected,
+                           void *context, GtkStack *screens);
 
 /**
- * @brief Fit function discovery to a phone viewport while retaining native list scrolling.
- * @param widget Borrowed menu button created by calc_chooser_new(); invalid widgets are ignored.
+ * @brief Dismiss the function selector while retaining its search query.
+ * @param widget Borrowed button returned by calc_chooser_new(); invalid widgets are ignored.
+ * @return True if a visible selector was dismissed; false if it was already hidden or the button was invalid.
+ * No ownership transfers or numerical operations occur. Call on the GTK main thread.
+ */
+bool calc_chooser_dismiss(GtkWidget *widget);
+
+/**
+ * @brief Fit the separate phone function screen above the keyboard while retaining native list scrolling.
+ * @param widget Borrowed chooser button created by calc_chooser_new(); invalid widgets are ignored.
  * @param width Available window width in logical pixels; widths below 64 are ignored.
  * @param height Unobscured height in logical pixels; short viewports retain search, scrollable results and Apply.
- * @return Nothing. Selection, callbacks and ownership are unchanged. Call on the GTK main thread.
+ * @return Nothing. Selection, callbacks, ownership and the main calculator size are unchanged.
+ * Call on the GTK main thread. Desktop choosers and heights below 96 are ignored.
  */
 void calc_chooser_set_phone_size(GtkWidget *widget, unsigned width, unsigned height);
 
 /**
  * @brief Match argument-count controls and empty-selection guidance to the current entry mode.
- * @param widget Borrowed menu button created by calc_chooser_new(); invalid widgets are ignored.
+ * @param widget Borrowed chooser button created by calc_chooser_new(); invalid widgets are ignored.
  * @param rpn True for RPN, which needs a count for variable-argument functions; false for Infix.
  * Fixed counts and Infix argument ranges appear as text. No count controls appear before selection,
  * for constants or for functions without arguments. Existing selection and count are retained.
@@ -61,14 +75,14 @@ void calc_chooser_set_rpn(GtkWidget *widget, bool rpn);
 
 /**
  * @brief Check whether a catalogue name belongs to this chooser after keypad exclusions.
- * @param widget Borrowed menu button created by calc_chooser_new(). @param name Borrowed exact function name.
+ * @param widget Borrowed chooser button created by calc_chooser_new(). @param name Borrowed exact function name.
  * @return True for an available menu entry; false for invalid, unknown or keypad-accessible names. No state changes occur.
  */
 bool calc_chooser_contains(GtkWidget *widget, const char *name);
 
 /**
  * @brief Exclude functions accessible in visible optional keypad groups, including their aliases.
- * @param widget Borrowed menu button created by calc_chooser_new().
+ * @param widget Borrowed chooser button created by calc_chooser_new().
  * @param groups Number of visible optional buttons, from zero to 32, whether arranged as rows or columns.
  * Invalid widgets or counts are ignored.
  * @note Invalidates the bounded menu filter and clears a selection that has moved onto the keypad.
@@ -78,7 +92,7 @@ void calc_chooser_set_shortcuts(GtkWidget *widget, unsigned groups);
 
 /**
  * @brief Select and activate a catalogue entry through the chooser's normal Apply button.
- * @param widget Borrowed menu button created by calc_chooser_new(). @param name Borrowed exact function name.
+ * @param widget Borrowed chooser button created by calc_chooser_new(). @param name Borrowed exact function name.
  * @param argument_count Requested count; invalid names/counts leave the selection unchanged.
  * @return True after emitting the selection callback; false on invalid arguments or a function already on the keypad.
  * @note Used by native widget verification and keyboard integrations; no mathematical evaluation occurs here.

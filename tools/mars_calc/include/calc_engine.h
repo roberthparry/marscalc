@@ -235,6 +235,7 @@ string_t *calc_result_dms_text(const calc_t *calculator, unsigned decimal_places
  * @param calculator Borrowed state.
  * @return Owned text released with string_free(), or NULL without a result/on allocation failure.
  * @note Exact fractions use numerator/denominator rather than display glyphs; complex components retain exactness.
+ * Complex values use a signed imaginary coefficient followed directly by i, without extra parentheses or asterisk.
  */
 string_t *calc_result_input_text(const calc_t *calculator);
 

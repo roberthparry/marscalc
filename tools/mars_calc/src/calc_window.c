@@ -7,8 +7,10 @@
  * The display alternates ordinary entry/results and a persistent optional register grid with a pending-entry row.
  * Tables dispatch keypad actions, keyboard events and worker jobs, identifying jobs which may replay earlier work.
  * The phone landscape layout hides the title bar so the register display and keypad use the complete safe width.
+ * A separate mobile answer window wraps long values and shares the calculator's precision and Copy actions.
  * GTK owns widget lifetimes; each task retains the window until completion.
  */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,6 +63,9 @@ typedef struct {
     GtkWidget *mode, *skin, *precision, *precision_label, *custom, *custom_units, *custom_apply;
     GtkWidget *settings, *settings_close, *mode_indicator, *angle_indicator, *precision_less, *precision_more, *app_icon;
     GtkWidget *header;
+    GtkStack *phone_screens;
+    GtkWidget *answer_expand, *answer_window, *answer_text, *answer_scroll;
+    GtkWidget *answer_precision, *answer_less, *answer_more, *answer_cancel;
     GtkWidget *angles, *dms, *percent, *sound_switch;
     calc_sound_t *sound;
     GtkWidget *inverse, *hyperbolic, *factorial, *fraction, *pi, *exponent, *negate, *inverse_keys[CALC_TRIG_KEYS];
@@ -118,6 +123,8 @@ static void calc_precision_pending_clear(calc_window_t *window);
 static void calc_session_schedule(calc_window_t *window);
 static void calc_copy(GtkButton *button, gpointer data);
 static string_t *calc_copy_text(calc_window_t *window);
+static string_t *calc_copy_snapshot(calc_window_t *window);
+static void calc_answer_refresh(calc_window_t *window);
 static gboolean calc_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode,
                                   GdkModifierType modifiers, gpointer data);
 
@@ -149,6 +156,8 @@ static void calc_window_message(calc_window_t *window, const char *message)
     bool visible = window->busy && window->cancel_ready && !window->closed;
     gtk_widget_set_visible(window->cancel, visible);
     gtk_widget_set_visible(window->footer, visible);
+    if (window->answer_expand) gtk_widget_set_visible(window->answer_expand, !visible);
+    calc_answer_refresh(window);
 }
 
 static gboolean calc_cancel_delay_elapsed(gpointer data)
@@ -180,12 +189,14 @@ static void calc_window_busy_controls(calc_window_t *window)
     gtk_widget_set_sensitive(window->precision_less, !window->busy && calc_precision(window->calculator) > 53);
     gtk_widget_set_sensitive(window->precision_more, !window->busy && calc_precision(window->calculator) < 6656);
     gtk_widget_set_sensitive(window->cancel, window->busy);
+    calc_answer_refresh(window);
 }
 
 static void calc_presentation_labels_changed(GtkTextBuffer *buffer, gpointer data)
 {
     (void)buffer;
     calc_window_t *window = data;
+    calc_answer_refresh(window);
     calc_session_schedule(window);
     static const struct { const char *dms, *percent, *fraction; } labels[CALC_PRESENTATION_COUNT] = {
         [CALC_DECIMAL ] = {"° ′ ″", "%",   "Frac"},
@@ -245,6 +256,7 @@ static void calc_window_refresh(calc_window_t *window)
     gtk_accessible_update_property(GTK_ACCESSIBLE(window->angle_indicator), GTK_ACCESSIBLE_PROPERTY_LABEL, angle_tip, -1);
     calc_window_message(window, window->preferences_failed ?
                         "Preferences unavailable; check the configuration directory" : NULL);
+    calc_answer_refresh(window);
     string_free(precision);
 }
 
@@ -519,7 +531,8 @@ static gboolean calc_keyboard_escape(calc_window_t *window, gunichar key)
 {
     (void)key;
     /* An owned menu can remain mapped after focus moves outside it during a transition. */
-    GtkWidget *menus[] = {window->settings, window->functions, calc_help_button(window->help)};
+    if (!window->busy && calc_chooser_dismiss(window->functions)) return true;
+    GtkWidget *menus[] = {window->settings, calc_help_button(window->help)};
     for (size_t i = 0; !window->busy && i < sizeof menus / sizeof *menus; ++i) {
         GtkWidget *popover = GTK_WIDGET(gtk_menu_button_get_popover(GTK_MENU_BUTTON(menus[i])));
         if (gtk_widget_get_visible(popover)) {
@@ -660,6 +673,9 @@ static gboolean calc_key_pressed(GtkEventControllerKey *controller, guint keyval
     (void)controller;
     (void)keycode;
     calc_window_t *window = data;
+    /* The function page owns its text, navigation and shortcuts while the calculator page is absent. */
+    if (window->phone_screens &&
+        strcmp(gtk_stack_get_visible_child_name(window->phone_screens), "calculator")) return false;
     GtkWidget *focus = gtk_window_get_focus(GTK_WINDOW(window->window));
     /* Popovers, including nested selectors, own their keyboard bindings before calculator shortcuts. */
     if (!window->busy && focus && gtk_widget_get_ancestor(focus, GTK_TYPE_POPOVER))
@@ -1829,7 +1845,7 @@ static void calc_precision_step_clicked(GtkButton *button, gpointer data)
     calc_window_t *window = data;
     if (window->busy || window->closed)
         return;
-    int direction = GTK_WIDGET(button) == window->precision_more ? 1 : -1;
+    int direction = GTK_WIDGET(button) == window->precision_more || GTK_WIDGET(button) == window->answer_more ? 1 : -1;
     unsigned bits = window->precision_source ? window->requested_bits : calc_precision(window->calculator);
     if (direction > 0 && bits >= 6656)
         return;
@@ -1908,11 +1924,16 @@ static void calc_copy(GtkButton *button, gpointer data)
 {
     (void)button;
     calc_window_t *window = data;
-    /* Numerical precision is process-wide: a running worker must not race clipboard formatting. */
-    string_t *text = window->busy_copy ? string_clone(window->busy_copy) : calc_copy_text(window);
+    string_t *text = calc_copy_snapshot(window);
     if (text)
         gdk_clipboard_set_text(gtk_widget_get_clipboard(window->window), string_c_str(text));
     string_free(text);
+}
+
+static string_t *calc_copy_snapshot(calc_window_t *window)
+{
+    /* Numerical precision is process-wide: a running worker must not race clipboard formatting. */
+    return window->busy_copy ? string_clone(window->busy_copy) : calc_copy_text(window);
 }
 
 static void calc_cancel(GtkButton *button, gpointer data)
@@ -1920,6 +1941,106 @@ static void calc_cancel(GtkButton *button, gpointer data)
     (void)button;
     calc_window_t *window = data;
     computation_cancel(window->control);
+}
+
+static void calc_answer_refresh(calc_window_t *window)
+{
+    if (!window->answer_window || window->closed) return;
+    unsigned bits = calc_precision(window->calculator);
+    string_t *precision = fmt_string("{digits} d", FMT(digits, mars_precision_digits(bits)));
+    gtk_label_set_text(GTK_LABEL(window->answer_precision), precision ? string_c_str(precision) : "");
+    string_free(precision);
+    gtk_widget_set_sensitive(window->answer_less, !window->busy && bits > 53);
+    gtk_widget_set_sensitive(window->answer_more, !window->busy && bits < 6656);
+    gtk_widget_set_visible(window->answer_cancel, window->busy && window->cancel_ready);
+    gtk_label_set_text(GTK_LABEL(window->answer_text), calc_display_text(window->display));
+}
+
+static void calc_answer_resize(GdkSurface *surface, int width, int height, gpointer data)
+{
+    (void)surface;
+    calc_window_t *window = g_object_get_data(G_OBJECT(data), "calc-window");
+    if (window && window->answer_window && gtk_widget_get_visible(window->answer_window))
+        gtk_window_set_default_size(GTK_WINDOW(window->answer_window), width, height);
+}
+
+static void calc_answer_close(GtkButton *button, gpointer data)
+{
+    (void)button;
+    calc_window_t *window = data;
+    gtk_widget_set_visible(window->answer_window, false);
+    gtk_window_present(GTK_WINDOW(window->window));
+}
+
+static void calc_answer_expand(GtkButton *button, gpointer data)
+{
+    (void)button;
+    calc_window_t *window = data;
+    if (!window->phone || window->closed) return;
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(window->settings));
+    calc_chooser_dismiss(window->functions);
+    GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window->window));
+    if (!window->answer_window) {
+        window->answer_window = gtk_application_window_new(window->application);
+        g_object_add_weak_pointer(G_OBJECT(window->answer_window), (gpointer *)&window->answer_window);
+        gtk_window_set_title(GTK_WINDOW(window->answer_window), "Ans");
+        gtk_window_set_transient_for(GTK_WINDOW(window->answer_window), GTK_WINDOW(window->window));
+        gtk_window_set_destroy_with_parent(GTK_WINDOW(window->answer_window), true);
+        gtk_window_set_hide_on_close(GTK_WINDOW(window->answer_window), true);
+        gtk_window_set_modal(GTK_WINDOW(window->answer_window), true);
+        gtk_window_set_decorated(GTK_WINDOW(window->answer_window), false);
+        gtk_widget_add_css_class(window->answer_window, "calculator");
+        gtk_widget_add_css_class(window->answer_window, "phone");
+        gtk_widget_add_css_class(window->answer_window, "expanded-answer");
+        GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        gtk_widget_add_css_class(body, "content");
+        gtk_window_set_child(GTK_WINDOW(window->answer_window), body);
+        GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_box_append(GTK_BOX(body), bar);
+        GtkWidget *title = gtk_label_new("Ans");
+        gtk_widget_set_hexpand(title, true);
+        gtk_label_set_xalign(GTK_LABEL(title), 0);
+        gtk_box_append(GTK_BOX(bar), title);
+        window->answer_less = calc_header_indicator_new("−", true);
+        window->answer_more = calc_header_indicator_new("+", true);
+        window->answer_precision = gtk_label_new("");
+        gtk_widget_add_css_class(window->answer_precision, "expanded-precision");
+        gtk_widget_add_css_class(window->answer_more, "expanded-precision-more");
+        GtkWidget *steps[] = {window->answer_less, window->answer_more};
+        const char *descriptions[] = {"Decrease working precision", "Increase working precision"};
+        for (unsigned i = 0; i < G_N_ELEMENTS(steps); ++i) {
+            g_signal_connect(steps[i], "clicked", G_CALLBACK(calc_precision_step_clicked), window);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(steps[i]), GTK_ACCESSIBLE_PROPERTY_LABEL, descriptions[i], -1);
+        }
+        gtk_box_append(GTK_BOX(bar), window->answer_less);
+        gtk_box_append(GTK_BOX(bar), window->answer_precision);
+        gtk_box_append(GTK_BOX(bar), window->answer_more);
+        window->answer_cancel = gtk_button_new_with_label("Cancel");
+        g_signal_connect(window->answer_cancel, "clicked", G_CALLBACK(calc_cancel), window);
+        gtk_box_append(GTK_BOX(bar), window->answer_cancel);
+        GtkWidget *close = gtk_button_new_from_icon_name("view-restore-symbolic");
+        gtk_widget_add_css_class(close, "answer-restore");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(close), GTK_ACCESSIBLE_PROPERTY_LABEL, "Back to calculator", -1);
+        g_signal_connect(close, "clicked", G_CALLBACK(calc_answer_close), window);
+        gtk_box_append(GTK_BOX(bar), close);
+        window->answer_scroll = gtk_scrolled_window_new();
+        gtk_widget_set_vexpand(window->answer_scroll, true);
+        gtk_widget_add_css_class(window->answer_scroll, "expanded-answer-area");
+        gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(window->answer_scroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+        gtk_box_append(GTK_BOX(body), window->answer_scroll);
+        window->answer_text = gtk_label_new("");
+        gtk_label_set_wrap(GTK_LABEL(window->answer_text), true);
+        gtk_label_set_wrap_mode(GTK_LABEL(window->answer_text), PANGO_WRAP_CHAR);
+        gtk_label_set_xalign(GTK_LABEL(window->answer_text), 0);
+        gtk_widget_set_valign(window->answer_text, GTK_ALIGN_START);
+        gtk_widget_add_css_class(window->answer_text, "expanded-answer-text");
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(window->answer_scroll), window->answer_text);
+        g_signal_connect_object(surface, "layout", G_CALLBACK(calc_answer_resize), G_OBJECT(window->window), 0);
+    }
+    calc_answer_refresh(window);
+    gtk_window_set_default_size(GTK_WINDOW(window->answer_window), gdk_surface_get_width(surface),
+                                 gdk_surface_get_height(surface));
+    gtk_window_present(GTK_WINDOW(window->answer_window));
 }
 
 static bool calc_session_store(calc_window_t *window)
@@ -2006,6 +2127,10 @@ static gboolean calc_close(GtkWindow *widget, gpointer data)
 static void calc_window_free(gpointer data)
 {
     calc_window_t *window = data;
+    if (window->answer_window) {
+        g_object_remove_weak_pointer(G_OBJECT(window->answer_window), (gpointer *)&window->answer_window);
+        gtk_window_destroy(GTK_WINDOW(window->answer_window));
+    }
     calc_cancel_delay_clear(window);
     calc_precision_pending_clear(window);
     if (window->session_source)
@@ -3149,7 +3274,11 @@ static void calc_activate(GtkApplication *application, gpointer data)
         GtkWidget *page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(page), header);
         gtk_box_append(GTK_BOX(page), overlay);
-        gtk_window_set_child(GTK_WINDOW(window->window), page);
+        window->phone_screens = GTK_STACK(gtk_stack_new());
+        gtk_stack_set_hhomogeneous(window->phone_screens, false);
+        gtk_stack_set_vhomogeneous(window->phone_screens, false);
+        gtk_stack_add_named(window->phone_screens, page, "calculator");
+        gtk_window_set_child(GTK_WINDOW(window->window), GTK_WIDGET(window->phone_screens));
         gtk_widget_set_vexpand(overlay, true);
     } else {
         gtk_window_set_titlebar(GTK_WINDOW(window->window), header);
@@ -3194,11 +3323,13 @@ static void calc_activate(GtkApplication *application, gpointer data)
         gtk_widget_set_vexpand(button, true);
         gtk_grid_attach(GTK_GRID(controls), button, (int)i, 0, 1, 1);
     }
-    GtkWidget *copy = window->copy = gtk_button_new_with_label("Copy");
-    calc_header_tooltip(copy, "Copy the current entry or complete result at its stored precision");
+    GtkWidget *copy = window->copy = window->phone ? calc_button(window, "ˣ√y", "root", CALC_KEY_OPERATION) :
+                                                   gtk_button_new_with_label("Copy");
+    calc_header_tooltip(copy, window->phone ? "Take the x-th root of y" :
+                                             "Copy the current entry or complete result at its stored precision");
     gtk_widget_add_css_class(copy, "key");
     gtk_widget_add_css_class(copy, "utility");
-    gtk_widget_add_css_class(copy, "copy-control");
+    gtk_widget_add_css_class(copy, window->phone ? "root-control" : "copy-control");
     gtk_widget_set_hexpand(copy, true);
     gtk_widget_set_vexpand(copy, true);
     gtk_grid_attach(GTK_GRID(controls), copy, 5, 0, 1, 1);
@@ -3231,9 +3362,8 @@ static void calc_activate(GtkApplication *application, gpointer data)
     gtk_widget_set_hexpand(window->dms, true);
     gtk_widget_set_vexpand(window->dms, true);
     gtk_grid_attach(GTK_GRID(controls), window->dms, 2, 1, 1, 1);
-    window->functions = calc_chooser_new(calc_function_selected, calc_constant_selected, window);
-    if (window->phone) gtk_menu_button_set_direction(GTK_MENU_BUTTON(window->functions), GTK_ARROW_NONE);
-    gtk_widget_add_css_class(window->functions, "key-menu");
+    window->functions = calc_chooser_new(calc_function_selected, calc_constant_selected, window, window->phone_screens);
+    gtk_widget_add_css_class(window->functions, window->phone ? "key" : "key-menu");
     gtk_widget_add_css_class(window->functions, "utility");
     gtk_widget_set_hexpand(window->functions, true);
     gtk_widget_set_vexpand(window->functions, true);
@@ -3319,6 +3449,16 @@ static void calc_activate(GtkApplication *application, gpointer data)
     gtk_widget_set_sensitive(window->cancel, false);
     gtk_box_append(GTK_BOX(footer), window->cancel);
     calc_display_add_answer_control(window->display, footer);
+    if (window->phone) {
+        window->answer_expand = gtk_button_new_from_icon_name("view-fullscreen-symbolic");
+        gtk_widget_add_css_class(window->answer_expand, "answer-expand");
+        gtk_accessible_update_property(GTK_ACCESSIBLE(window->answer_expand), GTK_ACCESSIBLE_PROPERTY_LABEL,
+                                       "Expand answer", -1);
+        gtk_widget_set_halign(window->answer_expand, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(window->answer_expand, GTK_ALIGN_START);
+        g_signal_connect(window->answer_expand, "clicked", G_CALLBACK(calc_answer_expand), window);
+        calc_display_set_answer_accessory(window->display, window->answer_expand);
+    }
     GtkCssProvider *style = window->style = gtk_css_provider_new();
     string_t *css = fmt_string("{assets}/calculator.css", FMT(assets));
     gulong css_handler = g_signal_connect(style, "parsing-error", G_CALLBACK(calc_window_css_error), window);
@@ -3347,7 +3487,7 @@ static void calc_activate(GtkApplication *application, gpointer data)
     g_signal_connect(window->custom, "value-changed", G_CALLBACK(calc_custom_value_changed), window);
     g_signal_connect(window->custom_units, "notify::selected", G_CALLBACK(calc_custom_units_changed), window);
     g_signal_connect(window->custom_apply, "clicked", G_CALLBACK(calc_custom_apply), window);
-    g_signal_connect(copy, "clicked", G_CALLBACK(calc_copy), window);
+    if (!window->phone) g_signal_connect(copy, "clicked", G_CALLBACK(calc_copy), window);
     g_signal_connect(window->cancel, "clicked", G_CALLBACK(calc_cancel), window);
     GtkEventController *keyboard = gtk_event_controller_key_new();
     gtk_event_controller_set_propagation_phase(keyboard, GTK_PHASE_CAPTURE);
@@ -3457,10 +3597,62 @@ static void calc_phone_menu_size(GtkWidget *button, unsigned width, unsigned hei
 static calc_window_t *calc_phone_window(GtkApplication *application)
 {
     calc_window_t *window = NULL;
-    /* Only the calculator and its optional Help windows are registered in this application. */
+    /* Auxiliary Help, function and answer windows do not carry the calculator's controller data. */
     for (GList *item = gtk_application_get_windows(application); item && !window; item = item->next)
         window = g_object_get_data(G_OBJECT(item->data), "calc-window");
     return window;
+}
+
+static void calc_phone_copy_rectangle(GVariantBuilder *areas, const graphene_rect_t *bounds, GtkWidget *owner)
+{
+    double dx, dy;
+    gtk_native_get_surface_transform(GTK_NATIVE(owner), &dx, &dy);
+    int x = (int)floor(bounds->origin.x - dx), y = (int)floor(bounds->origin.y - dy);
+    int width = (int)ceil(bounds->size.width), height = (int)ceil(bounds->size.height);
+    g_variant_builder_add(areas, "(iiii)", x, y, width, height);
+}
+
+static void calc_phone_copy(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    calc_window_t *window = calc_phone_window(GTK_APPLICATION(data));
+    if (!window || !window->phone) return;
+    bool expanded = window->answer_window && gtk_widget_get_visible(window->answer_window);
+    GtkWidget *owner = expanded ? window->answer_window : window->window;
+    graphene_rect_t bounds;
+    bool measured = expanded ? gtk_widget_compute_bounds(window->answer_scroll, owner, &bounds) :
+                               calc_display_answer_copy_bounds(window->display, owner, &bounds);
+    GVariantBuilder areas;
+    g_variant_builder_init(&areas, G_VARIANT_TYPE("a(iiii)"));
+    if (measured) calc_phone_copy_rectangle(&areas, &bounds, owner);
+    else g_variant_builder_add(&areas, "(iiii)", 0, 0, 0, 0);
+    GtkWidget *exclude[] = {window->answer_expand, window->footer};
+    for (unsigned i = 0; !expanded && i < G_N_ELEMENTS(exclude); ++i)
+        if (exclude[i] && gtk_widget_get_mapped(exclude[i]) && gtk_widget_compute_bounds(exclude[i], owner, &bounds))
+            calc_phone_copy_rectangle(&areas, &bounds, owner);
+    string_t *text = measured && g_variant_get_boolean(parameter) ? calc_copy_snapshot(window) : NULL;
+    if (text) gdk_clipboard_set_text(gtk_widget_get_clipboard(window->window), string_c_str(text));
+    g_simple_action_set_state(action, g_variant_new("(b@a(iiii)s)", expanded, g_variant_builder_end(&areas),
+                                               text ? string_c_str(text) : ""));
+    string_free(text);
+}
+
+static void calc_phone_copied(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    calc_window_t *window = calc_phone_window(GTK_APPLICATION(data));
+    bool copied = window && window->phone && g_variant_get_boolean(parameter);
+    if (copied) calc_display_copy_confirm(window->display);
+    g_simple_action_set_state(action, g_variant_new_boolean(copied));
+}
+
+static void calc_phone_theme(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    (void)parameter;
+    calc_window_t *window = calc_phone_window(GTK_APPLICATION(data));
+    if (!window || !window->phone) return;
+    unsigned index = gtk_drop_down_get_selected(GTK_DROP_DOWN(window->skin));
+    string_t *css = calc_skin_palette_css(window->skins, index);
+    if (css) g_simple_action_set_state(action, g_variant_new_string(string_c_str(css)));
+    string_free(css);
 }
 
 static void calc_phone_panels_size(GSimpleAction *action, GVariant *parameter, gpointer data)
@@ -3470,7 +3662,6 @@ static void calc_phone_panels_size(GSimpleAction *action, GVariant *parameter, g
     g_variant_get(parameter, "(uu)", &width, &height);
     if (!window || !window->phone || width < 320 || width > 4096 || height < 96 || height > 4096) return;
     calc_chooser_set_phone_size(window->functions, width, height);
-    calc_phone_menu_size(window->functions, width, height);
     calc_phone_menu_size(window->settings, width, height);
     g_simple_action_set_state(action, g_variant_new("(uuu)", width, height,
         calc_shortcuts_phone_columns(GTK_GRID(window->keypad))));
@@ -3496,7 +3687,6 @@ static void calc_phone_size(GSimpleAction *action, GVariant *parameter, gpointer
     calc_phone_orientation(window, landscape);
     calc_display_set_phone_landscape(window->display, landscape);
     calc_chooser_set_phone_size(window->functions, width, height);
-    calc_phone_menu_size(window->functions, width, height);
     calc_phone_menu_size(window->settings, width, height);
     calc_help_set_phone_size(window->help, width, height);
     gtk_window_set_default_size(GTK_WINDOW(window->window), (int)width, (int)height);
@@ -3519,6 +3709,19 @@ int calc_gui_run(int argc, char **argv, const char *smoke_path)
                               G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS;
     GtkApplication *application = gtk_application_new(phone ? phone_id : "org.mars.marscalc", flags);
     if (phone) {
+        GSimpleAction *copy = g_simple_action_new_stateful("phone-copy", G_VARIANT_TYPE_BOOLEAN,
+            g_variant_new("(b@a(iiii)s)", false, g_variant_new_array(G_VARIANT_TYPE("(iiii)"), NULL, 0), ""));
+        g_signal_connect(copy, "activate", G_CALLBACK(calc_phone_copy), application);
+        g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(copy));
+        g_object_unref(copy);
+        GSimpleAction *theme = g_simple_action_new_stateful("phone-theme", G_VARIANT_TYPE_BOOLEAN, g_variant_new_string(""));
+        g_signal_connect(theme, "activate", G_CALLBACK(calc_phone_theme), application);
+        g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(theme));
+        g_object_unref(theme);
+        copy = g_simple_action_new_stateful("phone-copied", G_VARIANT_TYPE_BOOLEAN, g_variant_new_boolean(false));
+        g_signal_connect(copy, "activate", G_CALLBACK(calc_phone_copied), application);
+        g_action_map_add_action(G_ACTION_MAP(application), G_ACTION(copy));
+        g_object_unref(copy);
         GSimpleAction *size = g_simple_action_new_stateful("phone-size", G_VARIANT_TYPE("(uu)"),
                                                          g_variant_new("(uuu)", 0u, 0u, 6u));
         g_signal_connect(size, "activate", G_CALLBACK(calc_phone_size), application);

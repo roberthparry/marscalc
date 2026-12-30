@@ -285,7 +285,8 @@ static bool fraction_key_states(calc_display_t *display, calc_t *calculator)
 static GtkWidget *answer_unit(GtkWidget *editor)
 {
     GtkWidget *scroll = gtk_widget_get_ancestor(editor, GTK_TYPE_SCROLLED_WINDOW);
-    return gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_ancestor(scroll, GTK_TYPE_GRID)), 2, 2);
+    GtkWidget *unit = gtk_grid_get_child_at(GTK_GRID(gtk_widget_get_ancestor(scroll, GTK_TYPE_GRID)), 2, 2);
+    return GTK_IS_OVERLAY(unit) ? gtk_overlay_get_child(GTK_OVERLAY(unit)) : unit;
 }
 
 static bool answer_centred(GtkWidget *editor)
@@ -728,6 +729,54 @@ static bool phone_display_image(GtkWidget *widget, const char *orientation)
     return ok;
 }
 
+static bool phone_answer_unit_alignment(calc_display_t *display, calc_t *calculator, GtkWidget *window)
+{
+    const char *values[] = {"sqrt(3)+sqrt(2)i", "sqrt(3)-sqrt(2)i", "sqrt(2)i", "-sqrt(2)i", "2+3i"};
+    GtkWidget *editor = calc_display_editor(display);
+    GtkWidget *expand = gtk_button_new_from_icon_name("view-fullscreen-symbolic");
+    gtk_widget_add_css_class(expand, "answer-expand");
+    gtk_widget_set_halign(expand, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(expand, GTK_ALIGN_START);
+    calc_display_set_answer_accessory(display, expand);
+    bool ok = calc_set_precision(calculator, 320);
+    for (unsigned landscape = 0; landscape < 2; ++landscape) {
+        calc_display_set_phone_landscape(display, landscape != 0);
+        gtk_window_set_default_size(GTK_WINDOW(window), landscape ? 800 : 369, landscape ? 360 : 722);
+        for (unsigned i = 0; i < G_N_ELEMENTS(values); ++i) {
+            ok = show_value(display, calculator, values[i]) && ok;
+            GtkWidget *unit = answer_unit(editor);
+            GtkTextIter at;
+            gtk_text_buffer_get_end_iter(gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor)), &at);
+            gtk_text_iter_backward_char(&at);
+            GdkRectangle character;
+            gtk_text_view_get_iter_location(GTK_TEXT_VIEW(editor), &at, &character);
+            int y, layout_y;
+            gtk_text_view_buffer_to_window_coords(GTK_TEXT_VIEW(editor), GTK_TEXT_WINDOW_WIDGET,
+                                                 0, character.y, NULL, &y);
+            graphene_point_t source = GRAPHENE_POINT_INIT(0, y + character.height / 2.0), target;
+            PangoRectangle ink, logical;
+            pango_layout_get_pixel_extents(gtk_label_get_layout(GTK_LABEL(unit)), &ink, &logical);
+            gtk_label_get_layout_offsets(GTK_LABEL(unit), NULL, &layout_y);
+            bool aligned = gtk_widget_compute_point(editor, unit, &source, &target) &&
+                           fabs(target.y - layout_y - logical.y - logical.height / 2.0) <= 1;
+            graphene_rect_t button;
+            source.y = layout_y + ink.y;
+            bool clear = gtk_widget_compute_point(unit, window, &source, &target) &&
+                         gtk_widget_compute_bounds(expand, window, &button) &&
+                         target.y >= button.origin.y + button.size.height - 0.5;
+            bool clipped = gtk_widget_get_opacity(unit) > 0;
+            bool valid = i + 1 == G_N_ELEMENTS(values) ? !clipped : clipped && aligned && clear;
+            if (!valid) g_printerr("Phone unit %s/%u: clipped=%d aligned=%d clear=%d\n",
+                                  landscape ? "landscape" : "portrait", i, clipped, aligned, clear);
+            ok = valid && ok;
+            if (!i) ok = phone_display_image(calc_display_widget(display),
+                                            landscape ? "landscape-unit" : "portrait-unit") && ok;
+        }
+    }
+    calc_display_set_answer_accessory(display, NULL);
+    return check(ok, "Phone overflow i follows one- and two-line answers, clear of Expand in both orientations");
+}
+
 static bool phone_complex_layouts(calc_display_t *display, calc_t *calculator, GtkWidget *window)
 {
     const char *values[] = {"1", "2", "1.975385188166635379076458867456848049981085890348470173203",
@@ -897,6 +946,7 @@ static bool phone_layouts(calc_display_t *display, calc_t *calculator, GtkWidget
                "Horizontal mobile entry drags pan the shared display without selecting or changing text") && ok;
     g_object_unref(controllers);
     ok = phone_complex_layouts(display, calculator, window) && ok;
+    ok = phone_answer_unit_alignment(display, calculator, window) && ok;
     calc_display_set_phone(display, false);
     input_method = NULL;
     g_object_get(editor, "im-module", &input_method, NULL);

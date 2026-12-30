@@ -107,6 +107,7 @@ CALC_GUI_SOUND_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_sound
 CALC_GUI_SOUND_OUTPUT_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_sound_output
 CALC_GUI_DISPLAY_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_display
 CALC_GUI_REMOTE_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_remote
+CALC_GUI_PHONE_COPY_TEST := $(CALC_BUILD_DIR)/tests/gui/test_calc_phone_copy
 CALC_GUIDE_CAPTURE := $(CALC_BUILD_DIR)/tests/gui/capture_calc_guide
 CALC_HELP_CAPTURE := $(CALC_BUILD_DIR)/tools/capture_calc_help
 CALC_HELP_IMAGE := tools/mars_calc/assets/help-usage.png
@@ -143,6 +144,34 @@ marscalc: calculator
 calculator: $(CALC_BIN)
 calculator-run: calculator
 	"$(CALC_BIN)"
+
+# Development phone access is installed separately; ordinary builds and packages never depend on this host.
+.PHONY: calculator-phone-server setup-marscalc-phone
+ifeq ($(CALC_PHONE_SERVER),1)
+CALC_PHONE_SERVER_BIN := $(CALC_BUILD_DIR)/marscalc-phone-server
+CALC_PHONE_SERVER_SRCS := tools/mars_calc/development/calc_phone_control.c \
+    tools/mars_calc/development/calc_phone_server.c
+CALC_PHONE_CALCULATOR ?= $(HOME)/.local/bin/marscalc
+
+$(CALC_PHONE_SERVER_BIN): $(CALC_PHONE_SERVER_SRCS) tools/mars_calc/development/calc_phone_internal.h \
+    tools/mars_calc/Makefile $(STATIC_LIB) $(MARSNUM_SHARED_LIB)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) -Itools/mars_calc/development \
+	    $(shell pkg-config --cflags gio-unix-2.0 gdk-pixbuf-2.0) $(CALC_PHONE_SERVER_SRCS) \
+	    -L$(BUILD_DIR) -lmarsnum $(STATIC_LIB) $(MARSNUM_LDLIBS) \
+	    $(shell pkg-config --libs gio-unix-2.0 gdk-pixbuf-2.0) \
+	    -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib:$(abspath $(BUILD_DIR))' -o $@
+
+calculator-phone-server: $(CALC_PHONE_SERVER_BIN)
+
+setup-marscalc-phone: $(CALC_PHONE_SERVER_BIN)
+	"$(CALC_PHONE_SERVER_BIN)" install "$(abspath tools/mars_calc/web/calc_remote.html)" \
+	    "$(abspath $(CALC_ICON))" "$(CALC_PHONE_CALCULATOR)"
+else
+calculator-phone-server setup-marscalc-phone:
+	@printf '%s\n' 'Phone-server installation is unavailable in distribution builds.' >&2
+	@exit 1
+endif
 
 .PHONY: package-marscalc
 package-marscalc:
@@ -347,6 +376,23 @@ $(CALC_GUI_APPLICATION_TEST): tools/mars_calc/tests/gui/test_calc_application.c 
 	    $(filter-out $(CALC_BUILD_DIR)/calc_main.o,$(CALC_GUI_OBJS)) $(CALC_PRECISION_OBJ) \
 	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) $(shell pkg-config --libs x11) -o $@
 
+$(CALC_GUI_PHONE_COPY_TEST): tools/mars_calc/tests/gui/test_calc_phone_copy.c $(CALC_CORE_OBJS) \
+    $(filter-out $(CALC_BUILD_DIR)/calc_main.o,$(CALC_GUI_OBJS)) $(CALC_PRECISION_OBJ) \
+    $(MARSNUM_STATIC_LIB) $(CALC_HEADERS) $(CALC_ASSETS)/.ready
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(INCLUDES) $(CALC_INCLUDES) $(CALC_GTK_CFLAGS) $< $(CALC_CORE_OBJS) \
+	    $(filter-out $(CALC_BUILD_DIR)/calc_main.o,$(CALC_GUI_OBJS)) $(CALC_PRECISION_OBJ) \
+	    $(MARSNUM_STATIC_LIB) $(MARSNUM_LDLIBS) $(CALC_GTK_LIBS) -o $@
+
+.PHONY: test_calculator_gui_phone_copy
+test_calculator_gui_phone_copy: $(CALC_GUI_PHONE_COPY_TEST)
+	@set -eu; calc_copy_dir=$$(mktemp -d); trap 'rm -rf "$$calc_copy_dir"' EXIT; \
+	    $(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \
+	    MARS_CALCULATOR_LAYOUT=phone MARS_CALCULATOR_PHONE_ID=org.mars.marscalc.CopyFixture \
+	    XDG_DATA_HOME="$$calc_copy_dir/share" XDG_CACHE_HOME="$$calc_copy_dir/cache" \
+	    MARS_CALCULATOR_CONFIG="$$calc_copy_dir/preferences.conf" \
+	    $(CALC_XVFB_RUN) -a -s '-screen 0 1100x1000x24 -nolisten tcp' "$(CALC_GUI_PHONE_COPY_TEST)"
+
 $(CALC_GUI_RUNTIME_TEST): tools/mars_calc/tests/gui/test_calc_runtime.c $(CALC_BUILD_DIR)/calc_runtime.o \
     tools/mars_calc/internal/calc_application_internal.h
 	@mkdir -p $(@D)
@@ -420,6 +466,18 @@ test_calculator_gui_touch: $(CALC_GUI_TOUCH_TEST)
 	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
 	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
 	    tools/mars_calc/tests/gui/calc_layout_fixture.js --layout; result=$$?; \
+	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
+	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
+	    tools/mars_calc/tests/gui/calc_transport_fixture.js --transport; result=$$?; \
+	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
+	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
+	    tools/mars_calc/tests/gui/calc_clipboard_fixture.js --clipboard; result=$$?; \
+	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
+	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
+	    tools/mars_calc/tests/gui/calc_keyboard_fixture.js --keyboard; result=$$?; \
+	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
+	@$(CALC_VERIFY_ENV) "$(CALC_GUI_TOUCH_TEST)" tools/mars_calc/web/calc_remote.html \
+	    tools/mars_calc/tests/gui/calc_theme_fixture.js --theme; result=$$?; \
 	if [ "$$result" -ne 77 ]; then exit "$$result"; fi
 else
 .PHONY: test_calculator_gui_touch
@@ -496,7 +554,7 @@ calculator-infix-image calculator-infix-square-image: $(CALC_HELP_CAPTURE)
 # A private D-Bus session also needs a private runtime directory to isolate activated desktop portals.
 test_calculator_gui: calculator $(CALC_GUI_INPUT_TEST) $(CALC_GUI_APPLICATION_TEST) $(CALC_GUI_HELP_TEST) $(CALC_GUI_SOUND_TEST) \
     $(CALC_GUI_SOUND_OUTPUT_TEST) $(CALC_GUI_DISPLAY_TEST) $(CALC_GUI_REMOTE_CHECK) $(CALC_GUI_TOUCH_CHECK) \
-    $(CALC_GUI_RUNTIME_TEST) $(CALC_GUI_PANEL_TEST)
+    $(CALC_GUI_RUNTIME_TEST) $(CALC_GUI_PANEL_TEST) test_calculator_gui_phone_copy
 	@set -eu; calc_gui_dir=$$(mktemp -d); \
 	    trap 'rm -rf "$$calc_gui_dir"' EXIT; \
 	    $(INSTALL) -d "$$calc_gui_dir/share/applications"; \
@@ -505,6 +563,7 @@ test_calculator_gui: calculator $(CALC_GUI_INPUT_TEST) $(CALC_GUI_APPLICATION_TE
 	    $(CALC_VERIFY_ENV) "$(CALC_GUI_RUNTIME_TEST)"; \
 	    $(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \
 	    MARS_CALCULATOR_CONFIG="$$calc_gui_dir/panels.conf" \
+	    XDG_DATA_HOME="$$calc_gui_dir/share" XDG_CACHE_HOME="$$calc_gui_dir/cache" \
 	    $(CALC_XVFB_RUN) -a -s '-screen 0 1100x800x24 -nolisten tcp' "$(CALC_GUI_PANEL_TEST)"; \
 	    "$(CALC_GUI_SOUND_OUTPUT_TEST)"; \
 	    $(CALC_VERIFY_ENV) GIO_USE_VFS=local GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan \

@@ -310,6 +310,25 @@ window.calculator.solid-csd { border: 1px solid @calc_line; box-shadow: none; }
 .calculator.phone .key.enter { font-size: 13px; }
 .calculator.phone .display { font-size: 13px; padding: 3px 4px; }
 .calculator.phone .display.stack-answer { padding-top: 0; padding-bottom: 0; }
+.calculator.phone button.answer-copy {
+    min-width: 0; min-height: 0; padding: 0; border: 0; border-right: 1px solid @calc_line;
+    border-radius: 0; background: alpha(@calc_accent, 0.07); box-shadow: none;
+}
+.calculator.phone button.answer-copy .stack-register { border: 0; background: transparent; }
+.calculator.phone button.answer-copy:hover { background: alpha(@calc_accent, 0.16); }
+.calculator.phone button.answer-copy:active { background: alpha(@calc_accent, 0.25); }
+.calculator.phone .answer-copy-notice { font-family: monospace; font-size: 9px; font-weight: 600; color: @calc_accent; }
+.calculator.phone button.answer-expand { min-width: 24px; min-height: 20px; padding: 0; box-shadow: none; }
+.calculator.phone.expanded-answer button { min-width: 36px; min-height: 36px; padding: 2px 6px; }
+.calculator.phone .function-screen { background: @calc_paper; }
+.calculator.phone .function-screen > .content { border-radius: 0; }
+.calculator.phone .function-screen button { min-height: 28px; padding: 2px 6px; font-size: 16px; }
+.calculator.phone .function-screen .function-apply { min-height: 38px; }
+.calculator.phone .function-screen.function-compact .function-apply { min-height: 28px; }
+.calculator.phone .function-screen entry { min-height: 28px; padding: 2px 6px; font-size: 16px; }
+.calculator.phone .function-screen row { min-height: 32px; padding: 4px; font-size: 16px; }
+.calculator.phone .function-navigation { border-bottom: 1px solid @calc_line; padding-bottom: 4px; }
+.calculator.phone .expanded-answer-text { font-family: monospace; font-size: 15px; padding: 8px; }
 .calculator.phone .stack-register, .calculator.phone .stack-value,
 .calculator.phone .stack-unit { font-size: 13px; padding: 1px 4px; }
 .calculator.phone .stack-grid .stack-register, .calculator.phone .stack-grid .stack-value,

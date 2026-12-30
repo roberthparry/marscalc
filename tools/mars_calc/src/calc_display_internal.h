@@ -38,6 +38,25 @@ typedef struct _calc_display_t calc_display_t;
 void calc_display_add_answer_control(calc_display_t *display, GtkWidget *control);
 
 /**
+ * @brief Place an accessory above the imaginary-unit marker in the right-hand gutter, outside the number viewport.
+ * @param display Borrowed live display on the GTK main thread; NULL is ignored.
+ * @param control Unparented widget transferred to the display; NULL removes the current accessory.
+ * @return Nothing. A parented control is ignored; valid controls become owned children of the display.
+ * Replacing an accessory releases the old widget. Entry text, values and presentation are unchanged.
+ * The gutter participates in layout, so the control cannot overlap the answer viewport or its unit marker.
+ * The unit marker follows its actual text line rather than the accessory's vertical allocation.
+ */
+void calc_display_set_answer_accessory(calc_display_t *display, GtkWidget *control);
+
+/**
+ * @brief Show Copied briefly on the phone's Ans button after a successful clipboard write.
+ * @param display Borrowed live display on the GTK main thread; NULL and desktop displays are ignored.
+ * @return Nothing. Repeated confirmations restart the brief notice without changing values or layout.
+ * The display owns the notice and removes its pending timeout when freed; no ownership transfers.
+ */
+void calc_display_copy_confirm(calc_display_t *display);
+
+/**
  * @brief Capture the underlying entry or answer view without serialising an error or stack transcript as input.
  * @param display Borrowed display, accessed on the GTK main thread.
  * @param view Required zero-initialised output; receives an owned input string released by calc_session_view_clear().
@@ -83,6 +102,17 @@ GtkWidget *calc_display_widget(const calc_display_t *display);
 
 /** @brief Borrow the sole editable text view. @param display Borrowed state. @return Text view, or NULL. */
 GtkWidget *calc_display_editor(const calc_display_t *display);
+
+/**
+ * @brief Measure the phone's labelled Ans copy button, excluding the scrollable numerical value.
+ * @param display Borrowed live display on the GTK main thread; NULL is rejected.
+ * @param target Borrowed ancestor widget whose coordinates receive the measurement; NULL is rejected.
+ * @param bounds Required output rectangle, written only on success.
+ * @return True for a mapped phone copy button; false for invalid arguments, desktop or unrelated widget trees.
+ * No widgets or numerical state change and no ownership transfers. The rectangle is a layout snapshot;
+ * measure again after a resize or a change between stack and single-value views.
+ */
+bool calc_display_answer_copy_bounds(const calc_display_t *display, GtkWidget *target, graphene_rect_t *bounds);
 
 /**
  * @brief Borrow the committed register grid, independently of the pending entry.

@@ -195,6 +195,19 @@ bool calc_skin_apply(const calc_skins_t *skins, unsigned index, GtkCssProvider *
     return ok;
 }
 
+/* Share the active native palette with browser controls without duplicating theme tables. */
+string_t *calc_skin_palette_css(const calc_skins_t *skins, unsigned index)
+{
+    if (!skins || index >= skins->count) return NULL;
+    string_t *css = string_new_with(":root{");
+    bool ok = css != NULL;
+    for (unsigned colour = 0; ok && colour < CALC_COLOUR_COUNT; ++colour)
+        ok = string_append_format(css, "--calc-%s:%s;", calc_colour_names[colour],
+                                  string_c_str(skins->entries[index].colours[colour])) >= 0;
+    if (!ok || string_append_cstr(css, "}") < 0) { string_free(css); return NULL; }
+    return css;
+}
+
 /* Replace one palette stylesheet while retaining all SVG paths, gradients and accessible descriptions. */
 string_t *calc_skin_icon_svg(const calc_skins_t *skins, unsigned index)
 {

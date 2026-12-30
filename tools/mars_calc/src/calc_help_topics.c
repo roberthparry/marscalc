@@ -421,7 +421,11 @@ static const calc_help_section_t topic_5[] = {
     },
     {
         "Copy the complete entry or exact value in parseable syntax. Ctrl+C copies selected text, or performs the "
-        "same complete copy when nothing is selected. Complex numbers and exact fractions are retained. Ctrl+Z "
+        "same complete copy when nothing is selected. On mobile, tap the Ans label to copy; it briefly shows Copied "
+        "after success. Swipe the digits to scroll. The expand "
+        "button opens a full-screen answer with precision steps and a return button. The mobile keypad replaces "
+        "Copy with the x-th-root key. Complex numbers use a coefficient directly before i, without extra parentheses "
+        "or a multiplication sign. Exact fractions and stored digits are retained. Ctrl+Z "
         "restores the preceding transaction; Ctrl+Shift+Z or Ctrl+Y redoes it. Up to sixteen transactions are "
         "retained. Switching RPN/Infix preserves both directions without becoming a transaction. A successful "
         "new transaction discards Redo. Both Undo and Redo are retained after closing and reopening the calculator.",

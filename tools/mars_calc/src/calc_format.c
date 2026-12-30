@@ -256,8 +256,18 @@ string_t *calc_result_input_text(const calc_t *calculator)
     if (!real_text || num_is_real(value))
         return real_text;
     string_t *imaginary_text = calc_real_input_text(imaginary);
-    string_t *text = imaginary_text ? fmt_string("({real_text})+({imaginary_text})*i",
-                                                FMT(real_text), FMT(imaginary_text)) : NULL;
+    string_t *text = NULL;
+    if (imaginary_text) {
+        const char *coefficient = string_c_str(imaginary_text);
+        bool negative = *coefficient == '-';
+        if (negative) ++coefficient;
+        if (!strcmp(coefficient, "1")) coefficient = "";
+        /* Implicit multiplication has the same precedence as division in calculator input. */
+        text = num_is_zero(real) ? fmt_string("{sign}{coefficient}i", FMT(sign, negative ? "-" : ""),
+                                              FMT(coefficient)) :
+               fmt_string("{real_text} {sign} {coefficient}i", FMT(real_text), FMT(sign, negative ? "-" : "+"),
+                          FMT(coefficient));
+    }
     string_free(imaginary_text);
     string_free(real_text);
     return text;
